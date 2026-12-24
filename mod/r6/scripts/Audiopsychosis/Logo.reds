@@ -1,4 +1,4 @@
-// Audiopsychosis 0.8 - the emblem, as plain rectangles on a 128 x 128 grid.
+// Audiopsychosis 0.9 - the emblem, as plain rectangles on a 128 x 128 grid.
 // Generated from a drawing; edit the drawing, not this file.
 module Audiopsychosis
 
@@ -15,7 +15,7 @@ public abstract class SpotifyLogo {
 
   public static func Draw(parent: ref<inkCompoundWidget>) -> Void {
     SpotifyLogo.Skull(parent, SpotifyPanel.White());
-    SpotifyLogo.Phones(parent, new HDRColor(0.3686, 0.9647, 1.0, 1.0));
+    SpotifyLogo.Phones(parent, SpotifyPanel.Cyan());
     SpotifyLogo.Wave(parent, SpotifyPanel.Red());
   }
 

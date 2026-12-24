@@ -1,4 +1,4 @@
-// Audiopsychosis 0.8 - Spotify as a radio source
+// Audiopsychosis 0.9 - Spotify as a radio source
 // Lives on the player while the game runs. None of these fields are saved.
 module Audiopsychosis
 
@@ -226,7 +226,23 @@ private let nsrTyping: Bool;
 @addMethod(PlayerPuppet)
 public final func NsrSetTyping(typing: Bool) -> Void {
   this.nsrTyping = typing;
+  this.nsrTypedAt = this.NsrTime();
 }
+
+// Includes the moment after, because menus open when their key is let go.
+@addMethod(PlayerPuppet)
+public final func NsrIsTyping() -> Bool {
+  // While typing the panel keeps this fresh; if it ever vanished, the keys come back by themselves.
+  return this.nsrTypedAt > 0.0 && this.NsrTime() - this.nsrTypedAt < (this.nsrTyping ? 2.0 : 0.4);
+}
+
+@addMethod(PlayerPuppet)
+public final func NsrKeepTyping() -> Void {
+  this.nsrTypedAt = this.NsrTime();
+}
+
+@addField(PlayerPuppet)
+private let nsrTypedAt: Float;
 
 @addMethod(PlayerPuppet)
 public final func NsrOwnsRadioKey() -> Bool {

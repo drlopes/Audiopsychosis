@@ -1,4 +1,4 @@
-// Audiopsychosis 0.8 - radio popup
+// Audiopsychosis 0.9 - radio popup
 // Adds a "Spotify" row to the game's own radio popup, which fills the same list with your music
 // and opens the Spotify column next to it.
 // Only @wrapMethod / @addField / @addMethod are used. Nothing is written to save games.
@@ -43,6 +43,11 @@ private final func UpdateEquializer() -> Void {
   }
 }
 
+@addMethod(RadioStationListItemController)
+public final func NsrGetLabel() -> wref<inkText> {
+  return inkTextRef.Get(this.m_label) as inkText;
+}
+
 // Artist and length at the right end of the game's own row.
 @addMethod(RadioStationListItemController)
 private final func NsrShowDetail(row: ref<SpotifyRowData>) -> Void {
@@ -65,10 +70,12 @@ private final func NsrShowDetail(row: ref<SpotifyRowData>) -> Void {
     detail = new inkText();
     detail.SetName(n"nsr_detail");
     detail.SetFontFamily("base\\gameplay\\gui\\fonts\\raj\\raj.inkfontfamily");
-    detail.SetFontStyle(n"Medium");
-    detail.SetFontSize(36);
+    detail.SetFontStyle(n"Semi-Bold");
+    detail.SetFontSize(38);
     detail.SetLetterCase(textLetterCase.UpperCase);
-    detail.SetTintColor(SpotifyPanel.Gold());
+    detail.SetStyle(r"base\\gameplay\\gui\\common\\main_colors.inkstyle");
+    detail.SetTintColor(SpotifyPanel.Red());
+    detail.BindProperty(n"tintColor", n"MainColors.Red");
     detail.SetFitToContent(true);
     detail.SetAnchor(inkEAnchor.CenterRight);
     detail.SetAnchorPoint(1.0, 0.5);
@@ -492,7 +499,7 @@ private final func NsrOpenPanel() -> Void {
   }
   this.nsrStations = this.m_dataSource.GetArray();
   this.nsrStationsIndex = this.NsrSelectedIndex();
-  this.nsrPanel = SpotifyPanel.Open(this, this.m_player, inkWidgetRef.Get(this.m_icon), inkWidgetRef.Get(this.m_content), inkWidgetRef.Get(this.m_trackName), this.NsrGetLogo(), !this.m_player.NsrWasDescribed());
+  this.nsrPanel = SpotifyPanel.Open(this, this.m_player, inkWidgetRef.Get(this.m_icon), inkWidgetRef.Get(this.m_content), inkWidgetRef.Get(this.m_trackName), this.NsrGetLogo(), IsDefined(this.m_selectedItem) ? this.m_selectedItem.NsrGetLabel() : null, !this.m_player.NsrWasDescribed());
   if !IsDefined(this.nsrPanel) {
     return;
   }

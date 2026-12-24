@@ -1,4 +1,4 @@
-// Audiopsychosis 0.8 - the Spotify column next to the game's own radio menu.
+// Audiopsychosis 0.9 - the Spotify column next to the game's own radio menu.
 // The radio menu itself stays: it moves aside, keeps its list, title and hints, and this
 // draws only what the game has no place for, in the menu's own colors and shapes.
 module Audiopsychosis
@@ -27,6 +27,13 @@ public class SpotifyPanel extends IScriptable {
   private let icon: wref<inkWidget>;
   private let list: wref<inkWidget>;
   private let title: wref<inkText>;
+  private let hint: wref<inkText>;
+  private let tag: wref<inkText>;
+  private let item: wref<inkText>;
+  private let small: wref<inkText>;
+  private let keys: ref<SpotifyKeys>;
+  private let keyImages: array<ref<inkImage>>;
+  private let keyNames: array<ref<inkText>>;
   private let titleText: String;
   private let titleCase: textLetterCase;
   private let track: wref<inkWidget>;
@@ -53,7 +60,6 @@ public class SpotifyPanel extends IScriptable {
   private let pauseLabel: ref<inkText>;
   private let nextTexts: array<ref<inkText>>;
   private let queryText: ref<inkText>;
-  private let queryFill: ref<inkRectangle>;
   private let caret: ref<inkRectangle>;
   private let status: ref<inkText>;
   private let songVersion: Int32;
@@ -68,7 +74,7 @@ public class SpotifyPanel extends IScriptable {
 
   // The radio menu's own colors.
   public static func Red() -> HDRColor { return new HDRColor(1.1761, 0.3809, 0.3476, 1.0); }
-  public static func Gold() -> HDRColor { return new HDRColor(1.1192, 0.8441, 0.2565, 1.0); }
+  public static func Cyan() -> HDRColor { return new HDRColor(0.3686, 0.9647, 1.0, 1.0); }
   public static func White() -> HDRColor { return new HDRColor(0.95, 1.0, 1.0, 1.0); }
   public static func Dark() -> HDRColor { return new HDRColor(0.13, 0.02, 0.045, 1.0); }
 
@@ -111,32 +117,195 @@ public class SpotifyPanel extends IScriptable {
     return label;
   }
 
-  // The menu's frame shape: thin line, lower right corner cut off, optional heavy left edge.
-  private final func Frame(parent: ref<inkCompoundWidget>, x: Float, y: Float, w: Float, h: Float, color: HDRColor, edge: Float, fill: Float) -> Void {
-    let cut: Float = 28.0;
-    let step: Float = 4.0;
-    this.Rect(parent, x, y, w, h - cut, SpotifyPanel.Dark(), fill);
+  // --------------------------------------------------- copying the menu's own pieces
+
+  private static func Find(widget: wref<inkWidget>, name: CName, depth: Int32) -> wref<inkWidget> {
+    let parent: wref<inkCompoundWidget> = widget as inkCompoundWidget;
+    if !IsDefined(parent) || depth > 12 {
+      return null;
+    }
     let i: Int32 = 0;
-    while i < 7 {
-      let inset: Float = Cast<Float>(i + 1) * step;
-      this.Rect(parent, x, y + h - cut + inset - step, w - inset, step, SpotifyPanel.Dark(), fill);
-      this.Rect(parent, x + w - inset - 1.0, y + h - cut + inset - step, 6.0, 6.0, color, 1.0);
+    while i < parent.GetNumChildren() {
+      let child: wref<inkWidget> = parent.GetWidgetByIndex(i);
+      if IsDefined(child) {
+        if Equals(child.GetName(), name) {
+          return child;
+        }
+        let deeper: wref<inkWidget> = SpotifyPanel.Find(child, name, depth + 1);
+        if IsDefined(deeper) {
+          return deeper;
+        }
+      }
       i += 1;
     }
-    this.Rect(parent, x, y, w, 4.0, color, 1.0);
-    this.Rect(parent, x + w - 4.0, y, 4.0, h - cut, color, 1.0);
-    this.Rect(parent, x, y + h - 4.0, w - cut, 4.0, color, 1.0);
-    this.Rect(parent, x, y, MaxF(edge, 4.0), h, color, 1.0);
+    return null;
   }
 
-  private final func Key(parent: ref<inkCompoundWidget>, x: Float, y: Float, w: Float, key: String, text: String, color: HDRColor) -> ref<inkText> {
-    this.Rect(parent, x, y, w, 64.0, SpotifyPanel.Dark(), 0.5);
-    this.Rect(parent, x + 4.0, y, w - 8.0, 5.0, SpotifyPanel.White(), 1.0);
-    this.Rect(parent, x + 4.0, y + 59.0, w - 8.0, 5.0, SpotifyPanel.White(), 1.0);
-    this.Rect(parent, x, y + 4.0, 5.0, 56.0, SpotifyPanel.White(), 1.0);
-    this.Rect(parent, x + w - 5.0, y + 4.0, 5.0, 56.0, SpotifyPanel.White(), 1.0);
-    this.Label(parent, x + w / 2.0, y + 4.0, 46, n"Bold", key, SpotifyPanel.White(), 0.5);
-    return this.Label(parent, x + w + 14.0, y + 5.0, 46, n"Semi-Bold", text, color, 0.0);
+  private static func FindText(widget: wref<inkWidget>, path: CName, name: CName) -> wref<inkText> {
+    return SpotifyPanel.Find(SpotifyPanel.Find(widget, path, 0), name, 0) as inkText;
+  }
+
+  // Color, style and glow of a widget of the menu, whatever they are in this game version.
+  private final func Dress(widget: ref<inkWidget>, model: wref<inkWidget>) -> Void {
+    let step: wref<inkWidget> = model;
+    let i: Int32 = 0;
+    while IsDefined(step) && i < 12 {
+      if ResRef.IsValid(step.GetStylePath()) {
+        widget.SetStyle(step.GetStylePath());
+        i = 12;
+      } else {
+        step = step.GetParentWidget();
+        i += 1;
+      }
+    }
+    widget.SetTintColor(model.GetTintColor());
+    let manager: ref<inkPropertyManager> = model.propertyManager;
+    if IsDefined(manager) {
+      let bindings: array<inkPropertyBinding> = manager.bindings;
+      let j: Int32 = 0;
+      while j < ArraySize(bindings) {
+        let binding: inkPropertyBinding = bindings[j];
+        // Sizes and weights are set by hand, so every role keeps exactly one size.
+        if Equals(binding.propertyName, n"tintColor") {
+          widget.BindProperty(binding.propertyName, binding.stylePath);
+        }
+        j += 1;
+      }
+    }
+    let effects: array<ref<inkIEffect>> = model.effects;
+    let k: Int32 = 0;
+    while k < ArraySize(effects) {
+      let glow: ref<inkInnerGlowEffect> = effects[k] as inkInnerGlowEffect;
+      if IsDefined(glow) {
+        let copy: ref<inkInnerGlowEffect> = new inkInnerGlowEffect();
+        copy.isEnabled = glow.isEnabled;
+        copy.effectName = glow.effectName;
+        copy.colorR = glow.colorR;
+        copy.colorG = glow.colorG;
+        copy.colorB = glow.colorB;
+        copy.colorA = glow.colorA;
+        copy.offsetX = glow.offsetX;
+        copy.offsetY = glow.offsetY;
+        widget.AddEffect(copy);
+      }
+      k += 1;
+    }
+  }
+
+  // The menu's cyan, for pieces whose model is red.
+  private final func MakeCyan(widget: ref<inkWidget>) -> Void {
+    widget.UnbindProperty(n"tintColor");
+    widget.SetStyle(r"base\\gameplay\\gui\\common\\main_colors.inkstyle");
+    widget.SetTintColor(SpotifyPanel.Cyan());
+    widget.BindProperty(n"tintColor", n"MainColors.Blue");
+  }
+
+  // A text that looks exactly like one of the menu's own.
+  private final func Like(model: wref<inkText>, parent: ref<inkCompoundWidget>, x: Float, y: Float, size: Int32, text: String, align: Float) -> ref<inkText> {
+    let isRed: Bool = model != this.title;
+    let label: ref<inkText> = this.Label(parent, x, y, size, n"Semi-Bold", text, isRed ? SpotifyPanel.Red() : SpotifyPanel.Cyan(), align);
+    if IsDefined(model) {
+      label.SetFontStyle(model.GetFontStyle());
+      label.SetTracking(model.GetTracking());
+      this.Dress(label, model);
+    }
+    return label;
+  }
+
+  private final func Picture(model: wref<inkImage>, parent: ref<inkCompoundWidget>, x: Float, y: Float, w: Float, h: Float) -> ref<inkImage> {
+    let image: ref<inkImage> = new inkImage();
+    let atlas: ResourceAsyncRef = model.textureAtlas;
+    image.SetAtlasResource(ResourceAsyncRef.GetPath(atlas));
+    image.SetTexturePart(model.GetTexturePart());
+    image.useNineSliceScale = model.useNineSliceScale;
+    image.nineSliceScale = model.nineSliceScale;
+    image.tileType = model.tileType;
+    image.mirrorType = model.mirrorType;
+    image.SetContentHAlign(model.GetContentHAlign());
+    image.SetContentVAlign(model.GetContentVAlign());
+    image.SetOpacity(model.GetOpacity());
+    image.SetAnchor(inkEAnchor.TopLeft);
+    image.SetMargin(x, y, 0.0, 0.0);
+    image.SetSize(w, h);
+    this.Dress(image, model);
+    image.Reparent(parent);
+    return image;
+  }
+
+  // The title card, made of the same pictures as the one next to it: 1170 x 77.
+  private final func Card(parent: ref<inkCompoundWidget>, y: Float, cyan: Bool) -> Void {
+    let holder: wref<inkWidget> = SpotifyPanel.Find(this.screen, n"top_holder", 0);
+    let bar: wref<inkCompoundWidget> = SpotifyPanel.Find(holder, n"barHolder", 0) as inkCompoundWidget;
+    let bracket: wref<inkCompoundWidget> = SpotifyPanel.Find(holder, n"bracket", 0) as inkCompoundWidget;
+    let done: Bool = false;
+    let i: Int32 = 0;
+    while IsDefined(bar) && i < bar.GetNumChildren() {
+      let piece: wref<inkImage> = bar.GetWidgetByIndex(i) as inkImage;
+      if IsDefined(piece) && piece.IsVisible() {
+        let copy: ref<inkImage> = this.Picture(piece, parent, cyan ? 0.0 : 22.0, y, cyan ? 1170.0 : 1148.0, 77.0);
+        if cyan && Equals(piece.GetName(), n"frame_topBar") {
+          this.MakeCyan(copy);
+        }
+        done = true;
+      }
+      i += 1;
+    }
+    i = 0;
+    while !cyan && IsDefined(bracket) && i < bracket.GetNumChildren() {
+      let edge: wref<inkImage> = bracket.GetWidgetByIndex(i) as inkImage;
+      if IsDefined(edge) && edge.IsVisible() {
+        this.Picture(edge, parent, 0.0, y, 20.0, 77.0);
+      }
+      i += 1;
+    }
+    if !done {
+      this.Rect(parent, 0.0, y, 1170.0, 77.0, SpotifyPanel.Dark(), 0.6);
+      this.Rect(parent, 0.0, y + 74.0, 1170.0, 3.0, cyan ? SpotifyPanel.Cyan() : SpotifyPanel.Red(), 1.0);
+    }
+  }
+
+  private final func Line(parent: ref<inkCompoundWidget>, y: Float) -> Void {
+    let line: ref<inkRectangle> = this.Rect(parent, 0.0, y, 1170.0, 3.0, SpotifyPanel.Red(), 1.0);
+    let model: wref<inkWidget> = SpotifyPanel.Find(this.screen, n"divider-top", 0);
+    if IsDefined(model) {
+      this.Dress(line, model);
+      line.SetOpacity(model.GetOpacity());
+    }
+  }
+
+  // A key as the game draws it, from the game's own set of key pictures.
+  private final func KeyPicture(parent: ref<inkCompoundWidget>, x: Float, y: Float, key: EInputKey) -> Void {
+    let name: String = SpotifyKeys.Name(key);
+    let written: ref<inkText> = this.Like(this.title, parent, x + 32.0, y + 8.0, 38, "[" + name + "]", 0.5);
+    written.SetVisible(false);
+    let image: ref<inkImage> = new inkImage();
+    image.SetAtlasResource(r"base\\gameplay\\gui\\common\\input\\icons_keyboard.inkatlas");
+    image.SetTexturePart(StringToName("kb_" + StrLower(name)));
+    image.SetAnchor(inkEAnchor.TopLeft);
+    image.SetMargin(x, y, 0.0, 0.0);
+    image.SetSize(64.0, 64.0);
+    image.Reparent(parent);
+    this.MakeCyan(image);
+    ArrayPush(this.keyImages, image);
+    ArrayPush(this.keyNames, written);
+  }
+
+  // Keys the game has no picture for are written out. Pictures need a moment to load.
+  private final func CheckKeys() -> Void {
+    let i: Int32 = 0;
+    while i < ArraySize(this.keyImages) {
+      if !this.keyImages[i].IsTexturePartExist(this.keyImages[i].GetTexturePart()) {
+        this.keyImages[i].SetVisible(false);
+        this.keyNames[i].SetVisible(true);
+        FTLog("[Audiopsychosis] no key picture " + NameToString(this.keyImages[i].GetTexturePart()));
+      }
+      i += 1;
+    }
+  }
+
+  private final func Key(parent: ref<inkCompoundWidget>, x: Float, y: Float, key: EInputKey, text: String) -> ref<inkText> {
+    this.KeyPicture(parent, x, y, key);
+    return this.Like(this.hint, parent, x + 69.0, y + 8.0, 38, text, 0.0);
   }
 
   // ------------------------------------------------- finding our way around
@@ -230,6 +399,48 @@ public class SpotifyPanel extends IScriptable {
     }
   }
 
+  private final func TakeTitle(text: wref<inkText>) -> Void {
+    if IsDefined(text) {
+      this.title = text;
+      this.titleText = text.GetText();
+      this.titleCase = text.GetLetterCase();
+    }
+  }
+
+  // How one widget gets its looks, for the log.
+  private static func Explain(widget: wref<inkWidget>) -> Void {
+    if !IsDefined(widget) {
+      return;
+    }
+    let tint: HDRColor = widget.GetTintColor();
+    let line: String = "[Audiopsychosis] look " + NameToString(widget.GetName()) + " tint " + FloatToString(tint.Red) + "," + FloatToString(tint.Green) + "," + FloatToString(tint.Blue) + " opacity " + FloatToString(widget.GetOpacity());
+    let manager: ref<inkPropertyManager> = widget.propertyManager;
+    if IsDefined(manager) {
+      let bindings: array<inkPropertyBinding> = manager.bindings;
+      let i: Int32 = 0;
+      while i < ArraySize(bindings) {
+        let binding: inkPropertyBinding = bindings[i];
+        line += " | " + NameToString(binding.propertyName) + "=" + NameToString(binding.stylePath);
+        i += 1;
+      }
+    }
+    let effects: array<ref<inkIEffect>> = widget.effects;
+    let j: Int32 = 0;
+    while j < ArraySize(effects) {
+      line += " | effect " + NameToString(effects[j].GetClassName());
+      j += 1;
+    }
+    let text: wref<inkText> = widget as inkText;
+    if IsDefined(text) {
+      line += " | font " + NameToString(text.GetFontStyle()) + " " + IntToString(text.GetFontSize());
+    }
+    let image: wref<inkImage> = widget as inkImage;
+    if IsDefined(image) {
+      line += " | part " + NameToString(image.GetTexturePart());
+    }
+    FTLog(line);
+  }
+
   private final func FindTitle(widget: wref<inkWidget>) -> Void {
     if IsDefined(this.title) || !IsDefined(widget) || widget == this.list || widget == this.track {
       return;
@@ -237,9 +448,7 @@ public class SpotifyPanel extends IScriptable {
     let text: wref<inkText> = widget as inkText;
     if IsDefined(text) {
       if StrFindFirst(StrUpper(GetLocalizedText(text.GetText())), "RADIO") >= 0 {
-        this.title = text;
-        this.titleText = text.GetText();
-        this.titleCase = text.GetLetterCase();
+        this.TakeTitle(text);
       }
       return;
     }
@@ -279,7 +488,7 @@ public class SpotifyPanel extends IScriptable {
 
   // ------------------------------------------------------ opening, closing
 
-  public static func Open(popup: ref<VehicleRadioPopupGameController>, player: wref<PlayerPuppet>, icon: wref<inkWidget>, list: wref<inkWidget>, track: wref<inkWidget>, logo: wref<inkWidget>, describe: Bool) -> ref<SpotifyPanel> {
+  public static func Open(popup: ref<VehicleRadioPopupGameController>, player: wref<PlayerPuppet>, icon: wref<inkWidget>, list: wref<inkWidget>, track: wref<inkWidget>, logo: wref<inkWidget>, item: wref<inkText>, describe: Bool) -> ref<SpotifyPanel> {
     let panel: ref<SpotifyPanel> = new SpotifyPanel();
     panel.popup = popup;
     panel.player = player;
@@ -294,9 +503,27 @@ public class SpotifyPanel extends IScriptable {
       panel.Describe(panel.screen, 0);
     }
     panel.Measure();
+    panel.TakeTitle(SpotifyPanel.Find(panel.screen, n"RadioportTitle", 0) as inkText);
     panel.FindTitle(panel.screen);
+    panel.tag = SpotifyPanel.FindText(panel.screen, n"volume-percentage", n"volume");
+    panel.hint = SpotifyPanel.FindText(panel.screen, n"inputClose", n"text");
+    panel.small = SpotifyPanel.Find(panel.screen, n"fluff_name-t", 0) as inkText;
+    panel.item = item;
+    panel.keys = new SpotifyKeys();
+    panel.keys.Load();
+    if describe {
+      SpotifyPanel.Explain(panel.title);
+      SpotifyPanel.Explain(track);
+      SpotifyPanel.Explain(panel.tag);
+      SpotifyPanel.Explain(panel.hint);
+      SpotifyPanel.Explain(item);
+      SpotifyPanel.Explain(SpotifyPanel.Find(SpotifyPanel.Find(panel.screen, n"inputClose", 0), n"inputIcon", 0));
+      SpotifyPanel.Explain(SpotifyPanel.Find(panel.screen, n"frame_topBar", 0));
+      SpotifyPanel.Explain(SpotifyPanel.Find(panel.screen, n"bg_topBar", 0));
+      SpotifyPanel.Explain(SpotifyPanel.Find(panel.screen, n"divider-top", 0));
+    }
     // Both columns together sit in the middle of the screen.
-    panel.shift = -645.0;
+    panel.shift = -640.0;
     panel.root = new inkCanvas();
     panel.root.SetName(n"audiopsychosis");
     panel.root.SetSize(3840.0, 2160.0);
@@ -305,15 +532,15 @@ public class SpotifyPanel extends IScriptable {
     panel.songVersion = -1;
     panel.open = true;
     panel.BuildShard();
-    let y: Float = panel.topEdge + 22.0;
+    let y: Float = panel.topEdge - 4.0;
     if IsDefined(panel.title) {
       let at: Vector2 = panel.GetPlace(panel.title);
       let extent: Vector2 = SpotifyPanel.GetExtent(panel.title);
       if at.Y > 60.0 && at.Y < 800.0 && extent.Y > 10.0 && extent.Y < 200.0 {
-        y = at.Y + extent.Y / 2.0 - 48.0;
+        y = at.Y - 8.0;
       }
     }
-    let column: ref<inkCanvas> = panel.Box(panel.root, panel.right + 110.0, y, 1180.0, 1700.0);
+    let column: ref<inkCanvas> = panel.Box(panel.root, panel.right + 110.0, y, 1170.0, 1600.0);
     panel.Build(column);
     panel.DrawQuery();
     panel.Animate(column, -260.0, 0.0, 0.0, 1.0, 0.1, 0.26);
@@ -335,10 +562,11 @@ public class SpotifyPanel extends IScriptable {
   public final func Shut() -> Void {
     if this.open {
       this.open = false;
-      this.typing = false;
-      if IsDefined(this.player) {
+      if this.typing && IsDefined(this.player) {
         this.player.NsrSetTyping(false);
       }
+      this.typing = false;
+      this.keys.Release();
       GameInstance.GetCallbackSystem().UnregisterCallback(n"Input/Key", this);
     }
   }
@@ -437,48 +665,56 @@ public class SpotifyPanel extends IScriptable {
     return this.hasShard;
   }
 
+  // Same measures as the column next to it. Four text sizes, as in the menu itself:
+  // 50 titles and rows, 42 labels, 38 key hints and details, 20 fine print.
   private final func Build(r: ref<inkCanvas>) -> Void {
     let i: Int32 = 0;
-    this.Label(r, 0.0, -36.0, 26, n"Medium", "AUDIOPSYCHOSIS_LINK.EXE", SpotifyPanel.Red(), 0.0);
-    this.Frame(r, 0.0, 0.0, 1180.0, 96.0, SpotifyPanel.Red(), 28.0, 0.7);
-    this.Label(r, 54.0, 13.0, 58, n"Semi-Bold", "NOW PLAYING", SpotifyPanel.White(), 0.0);
-    this.shardCode = this.Label(r, 1130.0, 28.0, 38, n"Medium", "", SpotifyPanel.Red(), 1.0);
-    this.songTitle = this.Label(r, 0.0, 136.0, 82, n"Semi-Bold", "NO SIGNAL", SpotifyPanel.White(), 0.0);
-    this.songArtist = this.Label(r, 0.0, 236.0, 54, n"Semi-Bold", "PICK A SONG TO JACK IN", SpotifyPanel.Gold(), 0.0);
-    this.songAlbum = this.Label(r, 0.0, 304.0, 40, n"Medium", "", SpotifyPanel.Red(), 0.0);
+    this.Like(this.small, r, 0.0, -30.0, 20, "AUDIOPSYCHOSIS_LINK.EXE", 0.0);
+    this.Card(r, 0.0, false);
+    this.Like(this.title, r, 48.0, 8.0, 50, "NOW PLAYING", 0.0);
+    this.shardCode = this.Like(this.small, r, 0.0, 101.0, 20, "DATA SHARD", 0.0);
+    this.Line(r, 129.0);
+    this.songTitle = this.Like(this.title, r, 0.0, 160.0, 50, "NO SIGNAL", 0.0);
+    this.songArtist = this.Like(this.tag, r, 0.0, 228.0, 42, "PICK A SONG TO JACK IN", 0.0);
+    this.songAlbum = this.Like(this.hint, r, 0.0, 288.0, 38, "", 0.0);
     while i < 40 {
-      ArrayPush(this.bars, this.Rect(r, Cast<Float>(i) * 29.7, 594.0, 18.0, 6.0, SpotifyPanel.Red(), 1.0));
+      let bar: ref<inkRectangle> = this.Rect(r, Cast<Float>(i) * 29.5, 554.0, 18.0, 6.0, SpotifyPanel.Red(), 1.0);
+      if IsDefined(this.tag) {
+        this.Dress(bar, this.tag);
+      }
+      ArrayPush(this.bars, bar);
       ArrayPush(this.levels, 0.0);
       i += 1;
     }
-    this.Rect(r, 0.0, 634.0, 1180.0, 8.0, SpotifyPanel.Dark(), 0.85);
-    this.progress = this.Rect(r, 0.0, 634.0, 1.0, 8.0, SpotifyPanel.Gold(), 1.0);
-    this.timeNow = this.Label(r, 0.0, 654.0, 42, n"Medium", "0:00", SpotifyPanel.White(), 0.0);
-    this.timeEnd = this.Label(r, 1180.0, 654.0, 42, n"Medium", "0:00", SpotifyPanel.White(), 1.0);
-    this.Key(r, 0.0, 742.0, 64.0, "Q", "PREVIOUS", SpotifyPanel.Gold());
-    this.pauseLabel = this.Key(r, 460.0, 742.0, 64.0, "X", "PAUSE", SpotifyPanel.Red());
-    this.Key(r, 860.0, 742.0, 64.0, "E", "NEXT", SpotifyPanel.Gold());
-    this.Label(r, 0.0, 868.0, 46, n"Semi-Bold", "UP NEXT", SpotifyPanel.Gold(), 0.0);
-    this.Rect(r, 0.0, 930.0, 1180.0, 3.0, SpotifyPanel.Red(), 1.0);
+    this.Rect(r, 0.0, 588.0, 1170.0, 6.0, SpotifyPanel.Dark(), 0.85);
+    this.progress = this.Rect(r, 0.0, 588.0, 1.0, 6.0, SpotifyPanel.Cyan(), 1.0);
+    this.MakeCyan(this.progress);
+    this.timeNow = this.Like(this.title, r, 0.0, 606.0, 38, "0:00", 0.0);
+    this.timeEnd = this.Like(this.title, r, 1170.0, 606.0, 38, "0:00", 1.0);
+    this.Key(r, 0.0, 690.0, this.keys.previous, "PREVIOUS");
+    this.pauseLabel = this.Key(r, 440.0, 690.0, this.keys.pause, "PAUSE");
+    this.Key(r, 830.0, 690.0, this.keys.next, "NEXT");
+    this.Like(this.tag, r, 0.0, 800.0, 42, "UP NEXT", 0.0);
+    this.Line(r, 860.0);
     i = 0;
     while i < 3 {
-      ArrayPush(this.nextTexts, this.Label(r, 0.0, 950.0 + Cast<Float>(i) * 76.0, 48, n"Medium", "", SpotifyPanel.White(), 0.0));
+      ArrayPush(this.nextTexts, this.Like(this.title, r, 0.0, 880.0 + Cast<Float>(i) * 70.0, 50, "", 0.0));
       i += 1;
     }
-    this.Label(r, 0.0, 1222.0, 46, n"Semi-Bold", "SEARCH", SpotifyPanel.Gold(), 0.0);
-    this.queryFill = this.Rect(r, 0.0, 1290.0, 1180.0, 80.0, SpotifyPanel.White(), 0.0);
-    this.Frame(r, 0.0, 1290.0, 1180.0, 108.0, SpotifyPanel.White(), 4.0, 0.35);
-    this.queryText = this.Label(r, 40.0, 1310.0, 54, n"Semi-Bold", "", SpotifyPanel.White(), 0.0);
-    this.caret = this.Rect(r, 42.0, 1318.0, 24.0, 52.0, SpotifyPanel.White(), 0.0);
-    this.Rect(r, 0.0, 1584.0, 1180.0, 4.0, SpotifyPanel.Red(), 1.0);
-    this.status = this.Label(r, 1180.0, 1604.0, 40, n"Medium", "", SpotifyPanel.Red(), 1.0);
+    this.Like(this.tag, r, 0.0, 1134.0, 42, "SEARCH", 0.0);
+    this.KeyPicture(r, 1106.0, 1126.0, this.keys.search);
+    this.Card(r, 1204.0, true);
+    this.queryText = this.Like(this.title, r, 34.0, 1212.0, 50, "", 0.0);
+    this.caret = this.Rect(r, 36.0, 1218.0, 20.0, 48.0, SpotifyPanel.Cyan(), 0.0);
+    this.Line(r, 1411.0);
+    this.status = this.Like(this.hint, r, 1140.0, 1452.0, 38, "", 1.0);
   }
 
   // ------------------------------------------------------------ the song
 
   public final func SetStatus(text: String, bad: Bool) -> Void {
     this.status.SetText(text);
-    this.status.SetTintColor(bad ? SpotifyPanel.Gold() : SpotifyPanel.Red());
+    this.status.SetOpacity(bad ? 1.0 : 0.7);
   }
 
   private final func DrawSong(song: ref<SpotifySong>) -> Void {
@@ -486,7 +722,7 @@ public class SpotifyPanel extends IScriptable {
     this.songTitle.SetText(song.title);
     this.songArtist.SetText(song.artist);
     this.songAlbum.SetText(song.album);
-    this.shardCode.SetText(song.code);
+    this.shardCode.SetText("DATA SHARD " + song.code);
     let i: Int32 = 0;
     while i < ArraySize(this.nextTexts) {
       this.nextTexts[i].SetText(i < ArraySize(song.next) ? song.next[i] : "");
@@ -555,6 +791,12 @@ public class SpotifyPanel extends IScriptable {
     if this.ticks == 7 {
       this.Place(this.shift);
     }
+    if this.ticks == 20 {
+      this.CheckKeys();
+    }
+    if this.typing {
+      this.player.NsrKeepTyping();
+    }
     let song: ref<SpotifySong> = this.player.NsrGetSong();
     let playing: Bool = this.player.NsrIsActive() && !this.player.NsrIsPaused();
     if IsDefined(song) && this.player.NsrIsActive() {
@@ -564,7 +806,7 @@ public class SpotifyPanel extends IScriptable {
       this.DrawShard(song, 3);
       let position: Float = this.player.NsrGetSongPosition();
       let part: Float = song.duration > 0.0 ? ClampF(position / song.duration, 0.0, 1.0) : 0.0;
-      this.progress.SetSize(MaxF(1180.0 * part, 1.0), 8.0);
+      this.progress.SetSize(MaxF(1170.0 * part, 1.0), 6.0);
       this.timeNow.SetText(SpotifyPanel.Clock(position));
       this.timeEnd.SetText(SpotifyPanel.Clock(song.duration));
     }
@@ -666,9 +908,8 @@ public class SpotifyPanel extends IScriptable {
 
   public final func DrawQuery() -> Void {
     let hint: Bool = !this.typing && Equals(this.query, "");
-    this.queryText.SetText(hint ? "PRESS TAB TO SCAN THE NET" : this.query);
+    this.queryText.SetText(hint ? "SCAN THE NET" : this.query);
     this.queryText.SetOpacity(hint ? 0.45 : 1.0);
-    this.queryFill.SetOpacity(this.typing ? 0.28 : 0.0);
     let size: Vector2 = this.queryText.GetDesiredSize();
     this.caret.SetTranslation(Equals(this.query, "") ? 0.0 : size.X + 8.0, 0.0);
   }
@@ -707,21 +948,17 @@ public class SpotifyPanel extends IScriptable {
     }
     let key: Int32 = EnumInt(evt.GetKey());
     if !this.typing {
-      switch key {
-        case EnumInt(EInputKey.IK_Tab):
-          this.StartTyping();
-          break;
-        case EnumInt(EInputKey.IK_Q):
-          this.popup.NsrTransport("previous");
-          break;
-        case EnumInt(EInputKey.IK_E):
-          this.popup.NsrTransport("next");
-          break;
-        case EnumInt(EInputKey.IK_X):
-          this.popup.NsrTransport("pause");
-          break;
-        default:
-          break;
+      if key == EnumInt(this.keys.search) {
+        this.StartTyping();
+      }
+      if key == EnumInt(this.keys.previous) {
+        this.popup.NsrTransport("previous");
+      }
+      if key == EnumInt(this.keys.next) {
+        this.popup.NsrTransport("next");
+      }
+      if key == EnumInt(this.keys.pause) {
+        this.popup.NsrTransport("pause");
       }
       return;
     }

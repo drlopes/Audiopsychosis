@@ -1,4 +1,4 @@
--- Audiopsychosis 0.8 - link between the game and the helper program.
+-- Audiopsychosis 0.9 - link between the game and the helper program.
 -- Requests go out through request.json, answers come back through response.json, and
 -- state.txt says whether Spotify should be heard right now. All inside this mod's folder.
 
