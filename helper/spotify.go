@@ -28,7 +28,7 @@ type friendly string
 
 func (f friendly) Error() string { return string(f) }
 
-const errNoDevice = friendly("Spotify is not ready on this PC yet")
+const errNoDevice = friendly("Implant is still booting, try again")
 
 type apiError struct {
 	status  int
@@ -44,9 +44,9 @@ func userMessage(err error) string {
 	}
 	var a apiError
 	if errors.As(err, &a) {
-		return fmt.Sprintf("Spotify refused the request (%d)", a.status)
+		return fmt.Sprintf("Access denied by the Net (%d)", a.status)
 	}
-	return "Could not reach Spotify"
+	return "No connection to the Net"
 }
 
 func statusOf(err error) int {
@@ -200,9 +200,9 @@ func (s *spotify) call(method, path string, body, out any) error {
 			wait := res.Header.Get("Retry-After")
 			log.Printf("rate limited, retry after %q seconds", wait)
 			if wait == "" {
-				return friendly("Spotify asks to slow down, try again soon")
+				return friendly("Signal overheated, try again soon")
 			}
-			return friendly("Spotify asks to slow down, wait " + wait + "s")
+			return friendly("Signal overheated, wait " + wait + "s")
 		case res.StatusCode >= 300:
 			var e struct {
 				Error struct {
@@ -221,7 +221,7 @@ func (s *spotify) call(method, path string, body, out any) error {
 
 func (s *spotify) playlists() ([]row, error) {
 	rows := []row{
-		{Kind: 6, Title: "Search Spotify"},
+		{Kind: 6, Title: "Search"},
 		{Kind: 1, ID: likedID, Title: "Liked Songs", Subtitle: "Collection"},
 	}
 	for offset := 0; offset < 500; offset += 50 {
@@ -281,7 +281,7 @@ func (s *spotify) tracks(playlist, from string) ([]row, error) {
 			if st == http.StatusForbidden || st == http.StatusNotFound || (err == nil && page.Items == nil) {
 				return []row{
 					{Kind: 5, ID: playlist, Title: "Play this playlist"},
-					{Kind: 4, Title: "Spotify hides its song list"},
+					{Kind: 4, Title: "Track list encrypted by its owner"},
 				}, nil
 			}
 		}

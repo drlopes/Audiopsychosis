@@ -1,4 +1,4 @@
-// Audiopsychosis 0.6 - the Spotify column next to the game's own radio menu.
+// Audiopsychosis 0.7 - the Spotify column next to the game's own radio menu.
 // The radio menu itself stays: it moves aside, keeps its list, title and hints, and this
 // draws only what the game has no place for, in the menu's own colors and shapes.
 module Audiopsychosis
@@ -60,6 +60,10 @@ public class SpotifyPanel extends IScriptable {
   private let typing: Bool;
   private let query: String;
   private let typedAt: Float;
+  private let typingFrom: Float;
+  private let held: array<Int32>;
+  private let lastKey: Int32;
+  private let lastKeyAt: Float;
 
   // The radio menu's own colors.
   public static func Red() -> HDRColor { return new HDRColor(1.1761, 0.3809, 0.3476, 1.0); }
@@ -324,6 +328,9 @@ public class SpotifyPanel extends IScriptable {
     if this.open {
       this.open = false;
       this.typing = false;
+      if IsDefined(this.player) {
+        this.player.NsrSetTyping(false);
+      }
       GameInstance.GetCallbackSystem().UnregisterCallback(n"Input/Key", this);
     }
   }
@@ -551,6 +558,10 @@ public class SpotifyPanel extends IScriptable {
     }
     this.PulseBars(playing && IsDefined(song) && song.duration > 0.0);
     this.Glitch();
+    // Holding backspace keeps erasing.
+    if this.typing && this.lastKey == EnumInt(EInputKey.IK_Backspace) && ArrayContains(this.held, this.lastKey) && this.Now() - this.lastKeyAt > 0.45 && this.Now() - this.lastKeyAt < 5.0 {
+      this.Erase();
+    }
     this.caret.SetOpacity(this.typing && (this.ticks / 8) % 2 == 0 ? 1.0 : 0.0);
     this.ScheduleTick();
   }
@@ -620,27 +631,61 @@ public class SpotifyPanel extends IScriptable {
   public final func StartTyping() -> Void {
     this.typing = true;
     this.typedAt = this.Now();
+    // The key that opened the search is not part of it.
+    this.typingFrom = this.typedAt + 0.12;
     this.query = "";
+    this.player.NsrSetTyping(true);
+    FTLog("[Audiopsychosis] search opened");
     this.DrawQuery();
   }
 
   private final func StopTyping() -> Void {
     this.typing = false;
     this.typedAt = this.Now();
+    this.player.NsrSetTyping(false);
+    FTLog("[Audiopsychosis] search closed: " + this.query);
     this.DrawQuery();
   }
 
   public final func DrawQuery() -> Void {
     let hint: Bool = !this.typing && Equals(this.query, "");
-    this.queryText.SetText(hint ? "PRESS TAB TO SEARCH" : this.query);
+    this.queryText.SetText(hint ? "PRESS TAB TO SCAN THE NET" : this.query);
     this.queryText.SetOpacity(hint ? 0.45 : 1.0);
     this.queryFill.SetOpacity(this.typing ? 0.28 : 0.0);
     let size: Vector2 = this.queryText.GetDesiredSize();
     this.caret.SetTranslation(Equals(this.query, "") ? 0.0 : size.X + 8.0, 0.0);
   }
 
+  // The game can report one key press more than once. Only the first report counts,
+  // until the key is let go.
+  private final func IsNewPress(evt: ref<KeyInputEvent>) -> Bool {
+    let key: Int32 = EnumInt(evt.GetKey());
+    if Equals(evt.GetAction(), EInputAction.IACT_Release) {
+      ArrayRemove(this.held, key);
+      return false;
+    }
+    if NotEquals(evt.GetAction(), EInputAction.IACT_Press) {
+      return false;
+    }
+    let since: Float = this.Now() - this.lastKeyAt;
+    if key == this.lastKey && (since < 0.05 || ArrayContains(this.held, key) && since < 1.0) {
+      return false;
+    }
+    if !ArrayContains(this.held, key) {
+      ArrayPush(this.held, key);
+    }
+    this.lastKey = key;
+    this.lastKeyAt = this.Now();
+    return true;
+  }
+
+  private final func Erase() -> Void {
+    this.query = StrLeft(this.query, Max(StrLen(this.query) - 1, 0));
+    this.DrawQuery();
+  }
+
   protected cb func OnKey(evt: ref<KeyInputEvent>) -> Void {
-    if !this.open || !IsDefined(this.popup) || !IsDefined(this.player) || NotEquals(evt.GetAction(), EInputAction.IACT_Press) {
+    if !this.open || !IsDefined(this.popup) || !IsDefined(this.player) || !this.IsNewPress(evt) {
       return;
     }
     let key: Int32 = EnumInt(evt.GetKey());
@@ -664,7 +709,7 @@ public class SpotifyPanel extends IScriptable {
       return;
     }
     this.typedAt = this.Now();
-    if key == EnumInt(EInputKey.IK_Escape) || key == EnumInt(EInputKey.IK_Tab) {
+    if key == EnumInt(EInputKey.IK_Escape) {
       this.query = "";
       this.StopTyping();
       return;
@@ -678,9 +723,9 @@ public class SpotifyPanel extends IScriptable {
       return;
     }
     if key == EnumInt(EInputKey.IK_Backspace) {
-      this.query = StrLeft(this.query, Max(StrLen(this.query) - 1, 0));
+      this.Erase();
     } else {
-      if StrLen(this.query) < 40 {
+      if StrLen(this.query) < 40 && this.Now() >= this.typingFrom {
         this.query += SpotifyPanel.Character(key);
       }
     }

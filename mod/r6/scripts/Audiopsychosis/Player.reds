@@ -1,4 +1,4 @@
-// Audiopsychosis 0.6 - Spotify as a radio source
+// Audiopsychosis 0.7 - Spotify as a radio source
 // Lives on the player while the game runs. None of these fields are saved.
 module Audiopsychosis
 
@@ -219,9 +219,26 @@ public func NsrSongEnd(glyph: String, duration: Float, position: Float) -> Void 
   }
 }
 
+// While a search is typed, the letter on the radio key must stay a letter.
+@addField(PlayerPuppet)
+private let nsrTyping: Bool;
+
+@addMethod(PlayerPuppet)
+public final func NsrSetTyping(typing: Bool) -> Void {
+  this.nsrTyping = typing;
+}
+
+@addMethod(PlayerPuppet)
+public final func NsrOwnsRadioKey() -> Bool {
+  return this.nsrActive || this.nsrTyping;
+}
+
 // The radio key: next song when "cycle stations" is on in the game's settings, otherwise pause/resume.
 @addMethod(PlayerPuppet)
 public final func NsrRadioKey(cycle: Bool) -> Void {
+  if this.nsrTyping {
+    return;
+  }
   if cycle && !this.nsrPaused {
     this.NsrCommand("next");
   } else {
@@ -378,7 +395,7 @@ public final func GetNsrSync() -> Bool {
 // The player gets this event both on foot and in a vehicle, so the key is handled once, here.
 @wrapMethod(PocketRadio)
 public final func HandleRadioToggleEvent(evt: ref<RadioToggleEvent>) -> Void {
-  if IsDefined(this.m_player) && this.m_player.NsrIsActive() {
+  if IsDefined(this.m_player) && this.m_player.NsrOwnsRadioKey() {
     this.m_player.NsrRadioKey(this.m_settings.GetCycleButtonPress());
     return;
   }
@@ -388,7 +405,7 @@ public final func HandleRadioToggleEvent(evt: ref<RadioToggleEvent>) -> Void {
 // "Cycle stations" in a vehicle arrives as this event, without a station.
 @wrapMethod(PocketRadio)
 public final func HandleVehicleRadioEvent(evt: ref<VehicleRadioEvent>) -> Void {
-  if evt.toggle && !evt.setStation && IsDefined(this.m_player) && this.m_player.NsrIsActive() {
+  if evt.toggle && !evt.setStation && IsDefined(this.m_player) && this.m_player.NsrOwnsRadioKey() {
     this.m_player.NsrRadioKey(true);
     return;
   }
@@ -397,7 +414,7 @@ public final func HandleVehicleRadioEvent(evt: ref<VehicleRadioEvent>) -> Void {
 
 @addMethod(VehicleComponent)
 private final func NsrOwnsRadio() -> Bool {
-  return IsDefined(this.m_mountedPlayer) && this.m_mountedPlayer.NsrIsActive();
+  return IsDefined(this.m_mountedPlayer) && this.m_mountedPlayer.NsrOwnsRadioKey();
 }
 
 // The vehicle's half of the same key press: its own radio stays off while Spotify plays.
@@ -431,7 +448,7 @@ private final func TryShowVehicleRadioNotification() -> Bool {
   this.m_rootWidget.SetVisible(true);
   inkWidgetRef.SetVisible(this.m_radioStationName, true);
   inkWidgetRef.SetVisible(this.m_subText, true);
-  inkTextRef.SetText(this.m_radioStationName, "Spotify");
+  inkTextRef.SetText(this.m_radioStationName, "87.7 Audiopsychosis");
   inkTextRef.SetText(this.m_subText, song.label);
   let options: inkAnimOptions;
   this.PlayAnimation(n"OnSongChanged", options, n"OnTimeOut");

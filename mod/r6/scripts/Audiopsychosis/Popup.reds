@@ -1,4 +1,4 @@
-// Audiopsychosis 0.6 - radio popup
+// Audiopsychosis 0.7 - radio popup
 // Adds a "Spotify" row to the game's own radio popup, which fills the same list with your music
 // and opens the Spotify column next to it.
 // Only @wrapMethod / @addField / @addMethod are used. Nothing is written to save games.
@@ -11,7 +11,7 @@ module Audiopsychosis
 public final static func GetRadioStations(player: ref<GameObject>) -> array<ref<IScriptable>> {
   let source: array<ref<IScriptable>> = wrappedMethod(player);
   let rows: array<ref<IScriptable>>;
-  let row: ref<SpotifyRowData> = SpotifyRowData.Create(0, "", "Spotify", "", "", 0);
+  let row: ref<SpotifyRowData> = SpotifyRowData.Create(0, "", "87.7 Audiopsychosis", "", "", 0);
   let i: Int32 = 0;
   while i < ArraySize(source) {
     ArrayPush(rows, source[i]);
@@ -239,7 +239,7 @@ public func NsrNow(seq: Int32, error: String) -> Void {
   if NotEquals(error, "") {
     this.NsrNowFailed(error);
   } else {
-    this.NsrSetStatus("SPOTIFY LINK // ONLINE", false);
+    this.NsrSetStatus("NEURAL LINK // ONLINE", false);
   }
 }
 
@@ -293,10 +293,10 @@ private final func NsrCheckTimeout(seq: Int32, isList: Bool) -> Void {
     return;
   }
   if this.nsrAckSeq < seq && this.nsrTicks > 25 {
-    message = "Spotify helper is not running";
+    message = "Implant offline - restart the game";
   }
   if this.nsrTicks > 300 {
-    message = "Spotify took too long to answer";
+    message = "No response from the Net";
   }
   if Equals(message, "") {
     return;
@@ -313,7 +313,7 @@ private final func NsrCheckTimeout(seq: Int32, isList: Bool) -> Void {
 @addMethod(VehicleRadioPopupGameController)
 private final func NsrListFailed(message: String) -> Void {
   FTLog("[Audiopsychosis] list failed: " + message);
-  this.NsrSetStatus("SPOTIFY LINK // ERROR", true);
+  this.NsrSetStatus("NEURAL LINK // ERROR", true);
   if this.nsrAppending {
     // Keep the songs already loaded; the last row can be tried again.
     this.nsrAppending = false;
@@ -327,14 +327,14 @@ private final func NsrListFailed(message: String) -> Void {
 private final func NsrNowFailed(message: String) -> Void {
   FTLog("[Audiopsychosis] playback failed: " + message);
   this.m_player.NsrFail(message);
-  this.NsrSetStatus("SPOTIFY LINK // ERROR", true);
+  this.NsrSetStatus("NEURAL LINK // ERROR", true);
 }
 
 @addMethod(VehicleRadioPopupGameController)
 private final func NsrAskList(command: String, a: String, b: String) -> Void {
   this.nsrListSeq = this.NsrSend(command, a, b);
   if this.nsrListSeq == 0 {
-    this.NsrListFailed("Spotify script is not loaded");
+    this.NsrListFailed("Implant not installed correctly");
   }
 }
 
@@ -450,9 +450,9 @@ private final func NsrOpenPanel() -> Void {
     return;
   }
   this.nsrLevel = 1;
-  this.NsrSetStatus("SPOTIFY LINK // ONLINE", false);
+  this.NsrSetStatus("NEURAL LINK // ONLINE", false);
   this.nsrPanel.SetHeading("LIBRARY");
-  this.NsrShowMessage("Syncing with Spotify...");
+  this.NsrShowMessage("Syncing implant...");
   this.NsrAskList("playlists", "", "");
 }
 
@@ -474,7 +474,7 @@ private final func NsrGoBack() -> Void {
     this.nsrFromResults = false;
     this.nsrPanel.SetHeading("LIBRARY");
     if ArraySize(this.nsrLibrary) == 0 {
-      this.NsrShowMessage("Syncing with Spotify...");
+      this.NsrShowMessage("Syncing implant...");
       this.NsrAskList("playlists", "", "");
     } else {
       this.NsrShowRows(this.nsrLibrary, this.nsrLibraryIndex);
@@ -575,10 +575,10 @@ private final func NsrPlay(command: String, playlistId: String, uri: String, tit
   this.m_player.NsrStart();
   this.m_currentRadioId = -1;
   this.m_player.NsrExpect(uri, title, artist);
-  this.NsrSetStatus("SPOTIFY LINK // TUNING", false);
+  this.NsrSetStatus("NEURAL LINK // TUNING", false);
   this.nsrNowSeq = this.NsrSend(command, playlistId, uri);
   if this.nsrNowSeq == 0 {
-    this.NsrNowFailed("Spotify script is not loaded");
+    this.NsrNowFailed("Implant not installed correctly");
   }
 }
 

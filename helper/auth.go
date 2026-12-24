@@ -127,13 +127,13 @@ func (a *auth) token(force bool) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.refresh == "" {
-		return "", friendly("Log in to Spotify in your browser first")
+		return "", friendly("Implant not linked - log in with your browser")
 	}
 	if force || a.access == "" || time.Until(a.expires) < time.Minute {
 		err := a.exchange(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {a.refresh}})
 		if errors.Is(err, errLoginExpired) {
 			a.refresh, a.access = "", ""
-			return "", friendly("Spotify login expired, restart the game")
+			return "", friendly("Neural link expired - restart the game")
 		}
 		if err != nil {
 			return "", err
