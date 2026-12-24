@@ -1,0 +1,10 @@
+# Built files
+/build/
+/dist/
+*.exe
+*.dll
+
+# Personal: the Spotify client ID, the login and logs
+companion-config.json
+login.json
+*.log
