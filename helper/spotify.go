@@ -19,6 +19,7 @@ import (
 
 const (
 	likedID  = "liked"
+	searchID = "search"
 	pageSize = 100
 )
 
@@ -65,6 +66,11 @@ type track struct {
 	Show *struct {
 		Name string `json:"name"`
 	} `json:"show"`
+	Duration int `json:"duration_ms"`
+	Album    struct {
+		Name   string       `json:"name"`
+		Images []coverImage `json:"images"`
+	} `json:"album"`
 }
 
 func (t track) artist() string {
@@ -97,7 +103,11 @@ type spotify struct {
 	mu     sync.Mutex
 	known  map[string]track // uri -> details, for titles
 	liked  []string         // liked song uris loaded so far, in order
+	found  []string         // songs of the last search
 	device string
+
+	user         string
+	noCollection bool
 
 	launched   atomic.Bool // this program started the app, so it also closes it
 	launchedAt atomic.Int64
@@ -210,13 +220,22 @@ func (s *spotify) call(method, path string, body, out any) error {
 }
 
 func (s *spotify) playlists() ([]row, error) {
-	rows := []row{{Kind: 1, ID: likedID, Title: "Liked Songs"}}
+	rows := []row{
+		{Kind: 6, Title: "Search Spotify"},
+		{Kind: 1, ID: likedID, Title: "Liked Songs", Subtitle: "Your collection"},
+	}
 	for offset := 0; offset < 500; offset += 50 {
 		var page struct {
 			Next  *string `json:"next"`
 			Items []*struct {
-				ID   string `json:"id"`
-				Name string `json:"name"`
+				ID    string `json:"id"`
+				Name  string `json:"name"`
+				Owner struct {
+					Name string `json:"display_name"`
+				} `json:"owner"`
+				Items struct {
+					Total int `json:"total"`
+				} `json:"items"`
 			} `json:"items"`
 		}
 		if err := s.call("GET", fmt.Sprintf("/me/playlists?limit=50&offset=%d", offset), nil, &page); err != nil {
@@ -230,7 +249,11 @@ func (s *spotify) playlists() ([]row, error) {
 			if strings.TrimSpace(name) == "" {
 				name = "Untitled playlist"
 			}
-			rows = append(rows, row{Kind: 1, ID: p.ID, Title: name})
+			entry := row{Kind: 1, ID: p.ID, Title: fit(name, 32), Subtitle: fit(p.Owner.Name, 24)}
+			if p.Items.Total > 0 {
+				entry.Extra = fmt.Sprintf("%d tracks", p.Items.Total)
+			}
+			rows = append(rows, entry)
 		}
 		if page.Next == nil {
 			break
@@ -261,7 +284,7 @@ func (s *spotify) tracks(playlist, from string) ([]row, error) {
 			if st == http.StatusForbidden || st == http.StatusNotFound || (err == nil && page.Items == nil) {
 				return []row{
 					{Kind: 5, ID: playlist, Title: "Play this playlist"},
-					{Kind: 4, Title: "Spotify does not share its song list"},
+					{Kind: 4, Title: "Spotify hides its song list"},
 				}, nil
 			}
 		}
@@ -269,7 +292,7 @@ func (s *spotify) tracks(playlist, from string) ([]row, error) {
 			return nil, err
 		}
 		if page.Items != nil {
-			for _, item := range *page.Items {
+			for place, item := range *page.Items {
 				t := item.Item
 				if t == nil {
 					t = item.Track
@@ -279,7 +302,7 @@ func (s *spotify) tracks(playlist, from string) ([]row, error) {
 				}
 				s.known[t.URI] = *t
 				uris = append(uris, t.URI)
-				rows = append(rows, row{Kind: 2, ID: t.URI, Title: t.Name, Subtitle: t.artist()})
+				rows = append(rows, t.row(offset+place+1))
 			}
 		}
 		more = page.Next != nil
@@ -393,46 +416,30 @@ func (s *spotify) resume() error {
 	return err
 }
 
-func (s *spotify) next() error {
+func (s *spotify) skip(direction string) error {
 	return s.withDevice(func(device string) error {
-		return s.call("POST", "/me/player/next?device_id="+url.QueryEscape(device), nil, nil)
+		return s.call("POST", "/me/player/"+direction+"?device_id="+url.QueryEscape(device), nil, nil)
 	})
 }
 
-func (s *spotify) play(playlist, uri string) (string, string, string, error) {
-	var body map[string]any
-	if playlist == likedID {
-		uris := []string{uri}
-		for i, u := range s.liked {
-			if u == uri {
-				uris = s.liked[i:min(i+100, len(s.liked))]
-				break
-			}
-		}
-		body = map[string]any{"uris": uris}
-	} else {
-		body = map[string]any{"context_uri": "spotify:playlist:" + playlist, "offset": map[string]string{"uri": uri}}
+func (s *spotify) play(playlist, uri string) error {
+	var err error
+	switch playlist {
+	case likedID:
+		err = s.playLiked(uri)
+	case searchID:
+		err = s.startPlayback(map[string]any{"uris": from(s.found, uri, 20)})
+	default:
+		err = s.startPlayback(map[string]any{"context_uri": "spotify:playlist:" + playlist, "offset": map[string]string{"uri": uri}})
 	}
-	if err := s.startPlayback(body); err != nil {
-		return "", "", "", err
+	if err == nil {
+		log.Printf("playing: %s", s.known[uri].label())
 	}
-	t := s.known[uri]
-	log.Printf("playing: %s - %s", t.Name, t.artist())
-	return uri, t.Name, t.artist(), nil
+	return err
 }
 
-func (s *spotify) playAll(playlist string) (string, string, string, error) {
-	if err := s.startPlayback(map[string]any{"context_uri": "spotify:playlist:" + playlist}); err != nil {
-		return "", "", "", err
-	}
-	// Spotify needs a moment before it reports the new song.
-	for i := 0; i < 4; i++ {
-		time.Sleep(500 * time.Millisecond)
-		if uri, title, artist, err := s.now(); err == nil && title != "" {
-			return uri, title, artist, nil
-		}
-	}
-	return "", "Spotify", "", nil
+func (s *spotify) playAll(playlist string) error {
+	return s.startPlayback(map[string]any{"context_uri": "spotify:playlist:" + playlist})
 }
 
 func (s *spotify) pause() error {
@@ -442,21 +449,4 @@ func (s *spotify) pause() error {
 		return nil
 	}
 	return err
-}
-
-// now is the song the Spotify app on a computer is at, playing or paused.
-func (s *spotify) now() (uri, title, artist string, err error) {
-	var out struct {
-		Item   *track `json:"item"`
-		Device struct {
-			Type string `json:"type"`
-		} `json:"device"`
-	}
-	if err = s.call("GET", "/me/player?additional_types=track,episode", nil, &out); err != nil {
-		return
-	}
-	if out.Item != nil && strings.EqualFold(out.Device.Type, "Computer") {
-		return out.Item.URI, out.Item.Name, out.Item.artist(), nil
-	}
-	return
 }

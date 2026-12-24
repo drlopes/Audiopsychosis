@@ -1,4 +1,4 @@
--- Native Spotify Radio 0.4 - link between the game and the helper program.
+-- Audiopsychosis 0.5 - link between the game and the helper program.
 -- Requests go out through request.json, answers come back through response.json, and
 -- state.txt says whether Spotify should be heard right now. All inside this mod's folder.
 
@@ -6,7 +6,7 @@ local POPUP = "VehicleRadioPopupGameController"
 local session, seq, delivered, queue = nil, 0, 0, {}
 
 local function log(message)
-    print("[NativeSpotifyRadio] " .. tostring(message))
+    print("[Audiopsychosis] " .. tostring(message))
 end
 
 local function writeRequest()
@@ -39,11 +39,11 @@ local function deliver(popup, reply)
     if reply.type == "list" then
         popup:NsrListBegin(reply.seq)
         for _, row in ipairs(reply.rows or {}) do
-            popup:NsrListRow(row.kind, row.id or "", row.title or "", row.subtitle or "")
+            popup:NsrListRow(row.kind, row.id or "", row.title or "", row.subtitle or "", row.extra or "", row.position or 0)
         end
         popup:NsrListEnd(reply.seq, reply.error or "")
     else
-        popup:NsrNow(reply.seq, reply.uri or "", reply.title or "", reply.artist or "", reply.playing == true, reply.error or "")
+popup:NsrNow(reply.seq, reply.error or "")
     end
 end
 
@@ -85,6 +85,30 @@ local function writeState(values)
     stateFile:flush()
 end
 
+-- ------------------------------------------------------------------ now.json
+
+local lastNow, nextNow = "", 0
+
+-- The current song: title, colors, shard, what comes next. Only read while Spotify is the radio.
+local function deliverSong(player)
+    local now = os.clock()
+    if now < nextNow then return end
+    nextNow = now + 0.4
+    local file = io.open("now.json", "r")
+    if not file then return end
+    local text = file:read("*a")
+    file:close()
+    if not text or text == "" or text == lastNow then return end
+    local ok, song = pcall(json.decode, text)
+    if not ok or type(song) ~= "table" then return end
+    lastNow = text
+    player:NsrSongBegin(song.uri, song.title, song.artist, song.album, song.label, song.code)
+    for _, color in ipairs(song.colors) do player:NsrSongColor(color[1], color[2], color[3]) end
+    for _, line in ipairs(song.next) do player:NsrSongNext(line) end
+    local late = math.max(0, math.min(os.time() - song.at, 5))
+    player:NsrSongEnd(song.glyph, song.duration, song.position + late)
+end
+
 local function update()
     if Game.GetSystemRequestsHandler():IsPreGame() then
         wasActive, wasPaused = false, false
@@ -97,9 +121,13 @@ local function update()
         writeState(wasActive and "1 0 0 0" or "0 0 0 0")
         return
     end
-    if not player:NsrIsKnown() then player:NsrRestore(wasActive, wasPaused) end
+    if not player:NsrIsKnown() then
+        player:NsrRestore(wasActive, wasPaused)
+        lastNow = "" -- the new player object has no song yet
+    end
     writeState(player:NsrUpdate())
     wasActive, wasPaused = player:NsrIsActive(), player:NsrIsPaused()
+    if wasActive then deliverSong(player) else lastNow = "" end
 end
 
 local function onCommand(_, command)

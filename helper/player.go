@@ -41,6 +41,8 @@ type player struct {
 	s   *spotify
 	dir string
 
+	resumed func() // playback went on after a pause
+
 	api sync.Mutex // one playback change at a time
 
 	mu      sync.Mutex
@@ -170,6 +172,9 @@ func (p *player) reconcile() {
 		return
 	}
 	p.playing = want
+	if want && p.resumed != nil {
+		p.resumed()
+	}
 }
 
 // start runs something that begins playback on behalf of the game.

@@ -1,6 +1,6 @@
-// Native Spotify Radio 0.4 - Spotify as a radio source
+// Audiopsychosis 0.5 - Spotify as a radio source
 // Lives on the player while the game runs. None of these fields are saved.
-module NativeSpotifyRadio
+module Audiopsychosis
 
 @addField(PlayerPuppet)
 private let nsrActive: Bool;
@@ -23,6 +23,15 @@ private let nsrOutOfRange: Bool;
 
 @addField(PlayerPuppet)
 private let nsrKnown: Bool;
+
+@addField(PlayerPuppet)
+private let nsrSong: ref<SpotifySong>;
+
+@addField(PlayerPuppet)
+private let nsrSongDraft: ref<SpotifySong>;
+
+@addField(PlayerPuppet)
+private let nsrSongVersion: Int32;
 
 // Observed by the CET script, which passes the command to the companion.
 @addMethod(PlayerPuppet)
@@ -72,7 +81,131 @@ public final func NsrStop() -> Void {
 
 @addMethod(PlayerPuppet)
 public final func NsrTogglePause() -> Void {
+  if IsDefined(this.nsrSong) {
+    this.nsrSong.position = this.NsrGetSongPosition();
+    this.nsrSong.measured = this.NsrTime();
+    this.nsrSong.running = this.nsrPaused;
+  }
   this.nsrPaused = !this.nsrPaused;
+}
+
+@addMethod(PlayerPuppet)
+public final func NsrResume() -> Void {
+  if this.nsrPaused {
+    this.NsrTogglePause();
+  }
+}
+
+// ----------------------------------------------------------- the current song
+
+@addMethod(PlayerPuppet)
+private final func NsrTime() -> Float {
+  return EngineTime.ToFloat(GameInstance.GetEngineTime(this.GetGame()));
+}
+
+@addMethod(PlayerPuppet)
+public final func NsrGetSong() -> ref<SpotifySong> {
+  return this.nsrSong;
+}
+
+@addMethod(PlayerPuppet)
+public final func NsrGetSongPosition() -> Float {
+  if !IsDefined(this.nsrSong) {
+    return 0.0;
+  }
+  let position: Float = this.nsrSong.position;
+  if this.nsrSong.running {
+    position += this.NsrTime() - this.nsrSong.measured;
+  }
+  return ClampF(position, 0.0, this.nsrSong.duration);
+}
+
+@addMethod(PlayerPuppet)
+private final func NsrSetSong(song: ref<SpotifySong>) -> Void {
+  this.nsrSongVersion += 1;
+  song.version = this.nsrSongVersion;
+  this.nsrSong = song;
+}
+
+// Shown between picking a song and Spotify confirming it.
+@addMethod(PlayerPuppet)
+public final func NsrExpect(uri: String, title: String, artist: String) -> Void {
+  let song: ref<SpotifySong> = new SpotifySong();
+  song.uri = uri;
+  song.title = title;
+  song.artist = artist;
+  song.album = "Tuning in...";
+  song.code = "--------";
+  song.label = title + (Equals(artist, "") ? "" : " - " + artist);
+  this.NsrSetSong(song);
+}
+
+@addMethod(PlayerPuppet)
+public final func NsrFail(message: String) -> Void {
+  let song: ref<SpotifySong> = new SpotifySong();
+  song.title = "SIGNAL LOST";
+  song.artist = message;
+  song.code = "ERROR";
+  song.label = message;
+  ArrayPush(song.colors, SpotifyDeck.Red());
+  this.NsrSetSong(song);
+  this.nsrPaused = true;
+}
+
+// Delivered by the CET script whenever Spotify moves to another song.
+@addMethod(PlayerPuppet)
+public func NsrSongBegin(uri: String, title: String, artist: String, album: String, label: String, code: String) -> Void {
+  let song: ref<SpotifySong> = new SpotifySong();
+  song.uri = uri;
+  song.title = title;
+  song.artist = artist;
+  song.album = album;
+  song.label = label;
+  song.code = code;
+  this.nsrSongDraft = song;
+}
+
+@addMethod(PlayerPuppet)
+public func NsrSongColor(r: Float, g: Float, b: Float) -> Void {
+  if IsDefined(this.nsrSongDraft) {
+    ArrayPush(this.nsrSongDraft.colors, new HDRColor(r, g, b, 1.0));
+  }
+}
+
+@addMethod(PlayerPuppet)
+public func NsrSongNext(text: String) -> Void {
+  if IsDefined(this.nsrSongDraft) {
+    ArrayPush(this.nsrSongDraft.next, text);
+  }
+}
+
+@addMethod(PlayerPuppet)
+public func NsrSongEnd(glyph: String, duration: Float, position: Float) -> Void {
+  let song: ref<SpotifySong> = this.nsrSongDraft;
+  if !IsDefined(song) || !this.nsrActive {
+    return;
+  }
+  this.nsrSongDraft = null;
+  song.glyph = glyph;
+  song.duration = duration;
+  song.position = position;
+  song.measured = this.NsrTime();
+  song.running = !this.nsrPaused;
+  let same: Bool = IsDefined(this.nsrSong) && Equals(this.nsrSong.uri, song.uri) && Equals(this.nsrSong.glyph, glyph)
+    && ArraySize(this.nsrSong.next) == ArraySize(song.next);
+  if same {
+    // Only the position changed: keep what is on screen.
+    this.nsrSong.next = song.next;
+    this.nsrSong.position = position;
+    this.nsrSong.measured = song.measured;
+    this.nsrSong.running = song.running;
+    return;
+  }
+  this.NsrSetSong(song);
+  // The game's own "song changed" notice in vehicles.
+  if IsDefined(this.NsrGetRadioVehicle()) {
+    GameInstance.GetUISystem(this.GetGame()).QueueEvent(new VehicleRadioSongChanged());
+  }
 }
 
 // The radio key: next song when "cycle stations" is on in the game's settings, otherwise pause/resume.
@@ -271,4 +404,25 @@ protected cb func OnVehicleRadioEvent(evt: ref<VehicleRadioEvent>) -> Bool {
     return false;
   }
   return wrappedMethod(evt);
+}
+
+// ----------------------------------------------------- the game's radio notice
+
+@wrapMethod(VehicleSummonWidgetGameController)
+private final func TryShowVehicleRadioNotification() -> Bool {
+  if !IsDefined(this.m_player) || !this.m_player.NsrIsActive() {
+    return wrappedMethod();
+  }
+  let song: ref<SpotifySong> = this.m_player.NsrGetSong();
+  if !IsDefined(this.m_vehicle) || !IsDefined(song) || Equals(song.glyph, "") || this.m_player.NsrIsPaused() {
+    return false;
+  }
+  this.m_rootWidget.SetVisible(true);
+  inkWidgetRef.SetVisible(this.m_radioStationName, true);
+  inkWidgetRef.SetVisible(this.m_subText, true);
+  inkTextRef.SetText(this.m_radioStationName, "Spotify");
+  inkTextRef.SetText(this.m_subText, song.label);
+  let options: inkAnimOptions;
+  this.PlayAnimation(n"OnSongChanged", options, n"OnTimeOut");
+  return true;
 }

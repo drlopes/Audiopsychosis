@@ -5,7 +5,7 @@ package main
 import "errors"
 
 func openURL(string) error {
-	if testing() {
+	if rehearsing() {
 		return nil
 	}
 	return errors.New("only supported on Windows")

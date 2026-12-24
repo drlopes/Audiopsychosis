@@ -1,4 +1,4 @@
-// Native Spotify Radio helper 0.4
+// Audiopsychosis helper 0.5
 //
 // Reads requests the game script writes to request.json, talks to Spotify's Web API,
 // and writes answers to response.json. Audio is played by the normal Spotify app, which
@@ -33,17 +33,15 @@ type row struct {
 	ID       string `json:"id"`
 	Title    string `json:"title"`
 	Subtitle string `json:"subtitle"`
+	Extra    string `json:"extra"`
+	Position int    `json:"position"`
 }
 
 type reply struct {
-	Seq     int    `json:"seq"`
-	Type    string `json:"type"` // "list" or "now"
-	Rows    []row  `json:"rows,omitempty"`
-	URI     string `json:"uri,omitempty"`
-	Title   string `json:"title,omitempty"`
-	Artist  string `json:"artist,omitempty"`
-	Playing bool   `json:"playing"`
-	Error   string `json:"error,omitempty"`
+	Seq   int    `json:"seq"`
+	Type  string `json:"type"` // "list" or "now"
+	Rows  []row  `json:"rows,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 type response struct {
@@ -79,17 +77,24 @@ func (b *bridge) write() {
 		log.Printf("could not encode answer: %v", err)
 		return
 	}
-	target := filepath.Join(b.dir, "response.json")
+	if err := replaceFile(filepath.Join(b.dir, "response.json"), data); err != nil {
+		log.Printf("could not write answer: %v", err)
+	}
+}
+
+// replaceFile swaps a file in one step, so the game never reads half of it.
+func replaceFile(target string, data []byte) error {
 	temp := target + ".tmp"
+	var err error
 	for attempt := 0; attempt < 20; attempt++ {
 		if err = os.WriteFile(temp, data, 0o644); err == nil {
 			if err = os.Rename(temp, target); err == nil {
-				return
+				return nil
 			}
 		}
 		time.Sleep(10 * time.Millisecond) // the game may be reading it right now
 	}
-	log.Printf("could not write answer: %v", err)
+	return err
 }
 
 // take returns the commands not handled yet and acknowledges them.
@@ -122,9 +127,11 @@ func (b *bridge) answer(r reply) {
 	b.write()
 }
 
-func isList(c command) bool { return c.Command == "playlists" || c.Command == "tracks" }
+func isList(c command) bool {
+	return c.Command == "playlists" || c.Command == "tracks" || c.Command == "search"
+}
 
-func handle(s *spotify, p *player, session string, c command) reply {
+func handle(s *spotify, p *player, t *tracker, session string, c command) reply {
 	out := reply{Seq: c.Seq, Type: "now"}
 	if isList(c) {
 		out.Type = "list"
@@ -135,26 +142,21 @@ func handle(s *spotify, p *player, session string, c command) reply {
 		out.Rows, err = s.playlists()
 	case "tracks":
 		out.Rows, err = s.tracks(c.A, c.B)
+	case "search":
+		out.Rows, err = s.search(c.A)
 	case "play":
-		err = p.start(c.Seq, session, func() (e error) {
-			out.URI, out.Title, out.Artist, e = s.play(c.A, c.B)
-			return
-		})
-		out.Playing = err == nil
-	case "playall":
-		err = p.start(c.Seq, session, func() (e error) {
-			out.URI, out.Title, out.Artist, e = s.playAll(c.A)
-			return
-		})
-		out.Playing = err == nil
-	case "next":
-		if p.isEngaged() {
-			err = p.start(c.Seq, session, s.next)
+		if err = p.start(c.Seq, session, func() error { return s.play(c.A, c.B) }); err == nil {
+			t.changed(expected{c.B, s.known[c.B].label()})
 		}
-	case "now":
+	case "playall":
+		if err = p.start(c.Seq, session, func() error { return s.playAll(c.A) }); err == nil {
+			t.changed(expected{})
+		}
+	case "next", "previous":
 		if p.isEngaged() {
-			out.URI, out.Title, out.Artist, err = s.now()
-			out.Playing = err == nil && out.Title != ""
+			if err = p.start(c.Seq, session, func() error { return s.skip(c.Command) }); err == nil {
+				t.changed(expected{})
+			}
 		}
 	default:
 		err = errors.New("Unknown request")
@@ -203,7 +205,7 @@ func gameProcess(pid int) int {
 	return pid
 }
 
-func serve(s *spotify, p *player, b *bridge, done <-chan struct{}) {
+func serve(s *spotify, p *player, t *tracker, b *bridge, done <-chan struct{}) {
 	for {
 		select {
 		case <-done:
@@ -217,7 +219,7 @@ func serve(s *spotify, p *player, b *bridge, done <-chan struct{}) {
 				superseded = superseded || (isList(c) && isList(later))
 			}
 			if !superseded {
-				b.answer(handle(s, p, b.session, c))
+				b.answer(handle(s, p, t, b.session, c))
 			}
 		}
 	}
@@ -243,7 +245,7 @@ func main() {
 		defer f.Close()
 		log.SetOutput(f)
 	}
-	log.Print("Native Spotify Radio helper 0.4")
+	log.Print("Audiopsychosis helper 0.5")
 
 	clientID, err := loadClientID(*dir)
 	if err != nil {
@@ -257,6 +259,8 @@ func main() {
 
 	s := newSpotify(clientID)
 	p := newPlayer(s, *dir)
+	t := newTracker(s, p, *dir)
+	p.resumed = t.resumed
 	b := &bridge{dir: *dir}
 	// Requests from before the helper started are stale.
 	if r, ok := b.read(); ok {
@@ -267,8 +271,9 @@ func main() {
 	}
 	done, audioFinished := make(chan struct{}), make(chan struct{})
 	go s.connect()
-	go serve(s, p, b, done)
+	go serve(s, p, t, b, done)
 	go p.run(done)
+	go t.run(done)
 	go audioLoop(p.loudness, done, audioFinished)
 
 	if !waitForGame(game) {

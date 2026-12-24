@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -53,7 +54,7 @@ func tokenPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, "NativeSpotifyRadio", "login.json"), nil
+	return filepath.Join(base, "Audiopsychosis", "login.json"), nil
 }
 
 func (a *auth) save() {
@@ -77,7 +78,10 @@ func (a *auth) load() {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return
+		// The login saved before the mod got its name.
+		if data, err = os.ReadFile(strings.Replace(path, "Audiopsychosis", "NativeSpotifyRadio", 1)); err != nil {
+			return
+		}
 	}
 	var saved map[string]string
 	if json.Unmarshal(data, &saved) == nil && saved["client_id"] == a.clientID {
@@ -188,7 +192,7 @@ func (a *auth) login() error {
 			message = "Login was not completed: " + q.Get("error")
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, "<!doctype html><title>Native Spotify Radio</title><p style=\"font:18px sans-serif;margin:3em\">%s</p>", html.EscapeString(message))
+		fmt.Fprintf(w, "<!doctype html><title>Audiopsychosis</title><p style=\"font:18px sans-serif;margin:3em\">%s</p>", html.EscapeString(message))
 		select {
 		case done <- res:
 		default:
@@ -215,7 +219,7 @@ func (a *auth) login() error {
 	if err := openURL(page); err != nil {
 		log.Printf("Could not open the browser: %v", err)
 	}
-	if testing() {
+	if rehearsing() {
 		log.Print(page)
 	}
 
@@ -237,4 +241,4 @@ func (a *auth) login() error {
 	}
 }
 
-func testing() bool { return os.Getenv("NSR_TEST_ACCOUNTS") != "" }
+func rehearsing() bool { return os.Getenv("NSR_TEST_ACCOUNTS") != "" }

@@ -15,7 +15,7 @@ import (
 )
 
 func openURL(target string) error {
-	if testing() {
+	if rehearsing() {
 		return nil
 	}
 	return exec.Command("rundll32", "url.dll,FileProtocolHandler", target).Start()
