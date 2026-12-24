@@ -1,4 +1,4 @@
-// Audiopsychosis 0.9 - radio popup
+// Audiopsychosis 0.9.1 - radio popup
 // Adds a "Spotify" row to the game's own radio popup, which fills the same list with your music
 // and opens the Spotify column next to it.
 // Only @wrapMethod / @addField / @addMethod are used. Nothing is written to save games.
@@ -70,7 +70,7 @@ private final func NsrShowDetail(row: ref<SpotifyRowData>) -> Void {
     detail = new inkText();
     detail.SetName(n"nsr_detail");
     detail.SetFontFamily("base\\gameplay\\gui\\fonts\\raj\\raj.inkfontfamily");
-    detail.SetFontStyle(n"Semi-Bold");
+    detail.SetFontStyle(n"Medium");
     detail.SetFontSize(38);
     detail.SetLetterCase(textLetterCase.UpperCase);
     detail.SetStyle(r"base\\gameplay\\gui\\common\\main_colors.inkstyle");

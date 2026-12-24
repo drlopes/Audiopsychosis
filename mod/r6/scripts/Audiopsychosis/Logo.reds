@@ -1,4 +1,4 @@
-// Audiopsychosis 0.9 - the emblem, as plain rectangles on a 128 x 128 grid.
+// Audiopsychosis 0.9.1 - the emblem, as plain rectangles on a 128 x 128 grid.
 // Generated from a drawing; edit the drawing, not this file.
 module Audiopsychosis
 
