@@ -455,11 +455,8 @@ func (s *spotify) search(query string) ([]row, error) {
 	rows := []row{}
 	var songs []track
 	var lists []*struct {
-		ID    string `json:"id"`
-		Name  string `json:"name"`
-		Owner struct {
-			Name string `json:"display_name"`
-		} `json:"owner"`
+		ID   string `json:"id"`
+		Name string `json:"name"`
 	}
 	for page := range 2 {
 		kinds := "track,playlist"
@@ -494,23 +491,16 @@ func (s *spotify) search(query string) ([]row, error) {
 		}
 	}
 	s.found = nil
-	if len(songs) > 0 {
-		rows = append(rows, row{Kind: 7, Title: "SONGS"})
-	}
 	for i, t := range songs {
 		s.known[t.URI] = t
 		s.found = append(s.found, t.URI)
 		rows = append(rows, t.row(i+1))
 	}
-	first := true
 	for _, l := range lists {
 		if l == nil || l.ID == "" {
 			continue
 		}
-		if first {
-			rows, first = append(rows, row{Kind: 7, Title: "PLAYLISTS"}), false
-		}
-		rows = append(rows, row{Kind: 1, ID: l.ID, Title: fit(l.Name, 32), Subtitle: fit(l.Owner.Name, 24)})
+		rows = append(rows, row{Kind: 1, ID: l.ID, Title: fit(l.Name, 28), Subtitle: "Playlist"})
 	}
 	if len(rows) == 0 {
 		return []row{{Kind: 4, Title: "Nothing found"}}, nil
@@ -519,7 +509,7 @@ func (s *spotify) search(query string) ([]row, error) {
 }
 
 func (t track) row(position int) row {
-	return row{Kind: 2, ID: t.URI, Title: fit(t.Name, 32), Subtitle: fit(t.artist(), 24), Extra: clock(t.Duration), Position: position}
+	return row{Kind: 2, ID: t.URI, Title: fit(t.Name, 24), Subtitle: fit(t.artist(), 18), Extra: clock(t.Duration), Position: position}
 }
 
 // ------------------------------------------------------------- liked songs

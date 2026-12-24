@@ -1,10 +1,10 @@
-// Audiopsychosis 0.5 - rows and songs
+// Audiopsychosis 0.6 - rows and songs
 module Audiopsychosis
 
 // Extends the game's own row data, so the "Spotify" entry can sit in the game's station list.
 public class SpotifyRowData extends RadioListItemData {
   // 0 = "Spotify" entry, 1 = playlist, 2 = song, 3 = load more, 4 = message,
-  // 5 = play whole playlist, 6 = search, 7 = section title
+  // 5 = play whole playlist, 6 = search
   public let kind: Int32;
   public let id: String;
   public let title: String;

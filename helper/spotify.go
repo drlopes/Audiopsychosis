@@ -222,7 +222,7 @@ func (s *spotify) call(method, path string, body, out any) error {
 func (s *spotify) playlists() ([]row, error) {
 	rows := []row{
 		{Kind: 6, Title: "Search Spotify"},
-		{Kind: 1, ID: likedID, Title: "Liked Songs", Subtitle: "Your collection"},
+		{Kind: 1, ID: likedID, Title: "Liked Songs", Subtitle: "Collection"},
 	}
 	for offset := 0; offset < 500; offset += 50 {
 		var page struct {
@@ -230,9 +230,6 @@ func (s *spotify) playlists() ([]row, error) {
 			Items []*struct {
 				ID    string `json:"id"`
 				Name  string `json:"name"`
-				Owner struct {
-					Name string `json:"display_name"`
-				} `json:"owner"`
 				Items struct {
 					Total int `json:"total"`
 				} `json:"items"`
@@ -249,7 +246,7 @@ func (s *spotify) playlists() ([]row, error) {
 			if strings.TrimSpace(name) == "" {
 				name = "Untitled playlist"
 			}
-			entry := row{Kind: 1, ID: p.ID, Title: fit(name, 32), Subtitle: fit(p.Owner.Name, 24)}
+			entry := row{Kind: 1, ID: p.ID, Title: fit(name, 28)}
 			if p.Items.Total > 0 {
 				entry.Extra = fmt.Sprintf("%d tracks", p.Items.Total)
 			}

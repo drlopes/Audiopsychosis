@@ -1,4 +1,4 @@
-// Audiopsychosis 0.5 - Spotify as a radio source
+// Audiopsychosis 0.6 - Spotify as a radio source
 // Lives on the player while the game runs. None of these fields are saved.
 module Audiopsychosis
 
@@ -96,6 +96,17 @@ public final func NsrResume() -> Void {
   }
 }
 
+// The menu's structure is logged once per game session.
+@addField(PlayerPuppet)
+private let nsrDescribed: Bool;
+
+@addMethod(PlayerPuppet)
+public final func NsrWasDescribed() -> Bool {
+  let before: Bool = this.nsrDescribed;
+  this.nsrDescribed = true;
+  return before;
+}
+
 // ----------------------------------------------------------- the current song
 
 @addMethod(PlayerPuppet)
@@ -147,7 +158,7 @@ public final func NsrFail(message: String) -> Void {
   song.artist = message;
   song.code = "ERROR";
   song.label = message;
-  ArrayPush(song.colors, SpotifyDeck.Red());
+  ArrayPush(song.colors, SpotifyPanel.Red());
   this.NsrSetSong(song);
   this.nsrPaused = true;
 }
