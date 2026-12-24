@@ -1,4 +1,4 @@
-// Audiopsychosis 0.7 - Spotify as a radio source
+// Audiopsychosis 0.8 - Spotify as a radio source
 // Lives on the player while the game runs. None of these fields are saved.
 module Audiopsychosis
 
@@ -448,7 +448,7 @@ private final func TryShowVehicleRadioNotification() -> Bool {
   this.m_rootWidget.SetVisible(true);
   inkWidgetRef.SetVisible(this.m_radioStationName, true);
   inkWidgetRef.SetVisible(this.m_subText, true);
-  inkTextRef.SetText(this.m_radioStationName, "87.7 Audiopsychosis");
+  inkTextRef.SetText(this.m_radioStationName, "Audiopsychosis");
   inkTextRef.SetText(this.m_subText, song.label);
   let options: inkAnimOptions;
   this.PlayAnimation(n"OnSongChanged", options, n"OnTimeOut");

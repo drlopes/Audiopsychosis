@@ -1,4 +1,4 @@
-// Audiopsychosis 0.7 - rows and songs
+// Audiopsychosis 0.8 - rows and songs
 module Audiopsychosis
 
 // Extends the game's own row data, so the "Spotify" entry can sit in the game's station list.

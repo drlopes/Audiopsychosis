@@ -1,4 +1,4 @@
-// Audiopsychosis 0.7 - radio popup
+// Audiopsychosis 0.8 - radio popup
 // Adds a "Spotify" row to the game's own radio popup, which fills the same list with your music
 // and opens the Spotify column next to it.
 // Only @wrapMethod / @addField / @addMethod are used. Nothing is written to save games.
@@ -11,7 +11,7 @@ module Audiopsychosis
 public final static func GetRadioStations(player: ref<GameObject>) -> array<ref<IScriptable>> {
   let source: array<ref<IScriptable>> = wrappedMethod(player);
   let rows: array<ref<IScriptable>>;
-  let row: ref<SpotifyRowData> = SpotifyRowData.Create(0, "", "87.7 Audiopsychosis", "", "", 0);
+  let row: ref<SpotifyRowData> = SpotifyRowData.Create(0, "", "Audiopsychosis", "", "", 0);
   let i: Int32 = 0;
   while i < ArraySize(source) {
     ArrayPush(rows, source[i]);
@@ -93,6 +93,9 @@ private let nsrPanel: ref<SpotifyPanel>;
 // Keeps the column alive while it slides away.
 @addField(VehicleRadioPopupGameController)
 private let nsrClosing: ref<SpotifyPanel>;
+
+@addField(VehicleRadioPopupGameController)
+private let nsrLogo: ref<inkCanvas>;
 
 @addField(VehicleRadioPopupGameController)
 private let nsrLibrary: array<ref<IScriptable>>;
@@ -435,6 +438,50 @@ private final func NsrSetLastRowTitle(title: String) -> Void {
   }
 }
 
+// The emblem, drawn the first time it is needed, in the station logo's frame.
+@addMethod(VehicleRadioPopupGameController)
+private final func NsrGetLogo() -> ref<inkCanvas> {
+  let screen: wref<inkCompoundWidget> = this.GetRootCompoundWidget();
+  if !IsDefined(this.nsrLogo) && IsDefined(screen) {
+    this.nsrLogo = new inkCanvas();
+    this.nsrLogo.SetName(n"audiopsychosis_logo");
+    this.nsrLogo.SetAnchor(inkEAnchor.TopLeft);
+    this.nsrLogo.SetSize(384.0, 384.0);
+    this.nsrLogo.SetVisible(false);
+    this.nsrLogo.Reparent(screen);
+    SpotifyLogo.Draw(this.nsrLogo);
+  }
+  return this.nsrLogo;
+}
+
+// What the frame shows: the game's station logo, our emblem, or the shard of the song.
+@addMethod(VehicleRadioPopupGameController)
+public final func NsrShowIcon() -> Void {
+  let ours: Bool = IsDefined(this.nsrPanel);
+  if !ours && IsDefined(this.m_selectedItem) {
+    ours = IsDefined(this.m_selectedItem.GetStationData() as SpotifyRowData);
+  }
+  let emblem: Bool = ours && !(IsDefined(this.nsrPanel) && this.nsrPanel.HasShard());
+  let icon: wref<inkWidget> = inkWidgetRef.Get(this.m_icon);
+  if IsDefined(icon) {
+    icon.SetAffectsLayoutWhenHidden(true); // its frame keeps its size
+    icon.SetVisible(!ours);
+  }
+  if emblem {
+    let middle: Vector2 = SpotifyPanel.IconCenter(this.GetRootCompoundWidget(), icon);
+    this.NsrGetLogo().SetMargin(middle.X - 192.0, middle.Y - 192.0, 0.0, 0.0);
+  }
+  if IsDefined(this.nsrLogo) {
+    this.nsrLogo.SetVisible(emblem);
+  }
+}
+
+@wrapMethod(VehicleRadioPopupGameController)
+protected func Select(previous: ref<inkVirtualCompoundItemController>, next: ref<inkVirtualCompoundItemController>) -> Void {
+  wrappedMethod(previous, next);
+  this.NsrShowIcon();
+}
+
 // --------------------------------------------------------------- popup: actions
 
 @addMethod(VehicleRadioPopupGameController)
@@ -445,11 +492,12 @@ private final func NsrOpenPanel() -> Void {
   }
   this.nsrStations = this.m_dataSource.GetArray();
   this.nsrStationsIndex = this.NsrSelectedIndex();
-  this.nsrPanel = SpotifyPanel.Open(this, this.m_player, inkWidgetRef.Get(this.m_icon), inkWidgetRef.Get(this.m_content), inkWidgetRef.Get(this.m_trackName), !this.m_player.NsrWasDescribed());
+  this.nsrPanel = SpotifyPanel.Open(this, this.m_player, inkWidgetRef.Get(this.m_icon), inkWidgetRef.Get(this.m_content), inkWidgetRef.Get(this.m_trackName), this.NsrGetLogo(), !this.m_player.NsrWasDescribed());
   if !IsDefined(this.nsrPanel) {
     return;
   }
   this.nsrLevel = 1;
+  this.NsrShowIcon();
   this.NsrSetStatus("NEURAL LINK // ONLINE", false);
   this.nsrPanel.SetHeading("LIBRARY");
   this.NsrShowMessage("Syncing implant...");
@@ -583,6 +631,16 @@ private final func NsrPlay(command: String, playlistId: String, uri: String, tit
 }
 
 // ------------------------------------------------------ popup: vanilla functions
+
+// Like the game does for its own stations: open with the one that is playing selected.
+@wrapMethod(VehicleRadioPopupGameController)
+protected func SetupData() -> Void {
+  wrappedMethod();
+  if IsDefined(this.m_player) && this.m_player.NsrIsActive() && this.m_dataSource.GetArraySize() > 1u {
+    this.m_startupIndex = 1u;
+    this.m_currentRadioId = -1;
+  }
+}
 
 @wrapMethod(VehicleRadioPopupGameController)
 protected func VirtualListReady() -> Void {

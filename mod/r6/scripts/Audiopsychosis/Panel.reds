@@ -1,4 +1,4 @@
-// Audiopsychosis 0.7 - the Spotify column next to the game's own radio menu.
+// Audiopsychosis 0.8 - the Spotify column next to the game's own radio menu.
 // The radio menu itself stays: it moves aside, keeps its list, title and hints, and this
 // draws only what the game has no place for, in the menu's own colors and shapes.
 module Audiopsychosis
@@ -40,6 +40,7 @@ public class SpotifyPanel extends IScriptable {
   private let shard: ref<inkCanvas>;
   private let cells: array<ref<inkRectangle>>;
   private let cellsDone: Int32;
+  private let hasShard: Bool;
   private let bars: array<ref<inkRectangle>>;
   private let levels: array<Float>;
   private let songTitle: ref<inkText>;
@@ -153,12 +154,16 @@ public class SpotifyPanel extends IScriptable {
     return false;
   }
 
-  // Position on the 3840 x 2160 screen of the popup.
   private final func GetPlace(widget: wref<inkWidget>) -> Vector2 {
+    return SpotifyPanel.PlaceOf(this.screen, widget);
+  }
+
+  // Position on the 3840 x 2160 screen of the popup.
+  public static func PlaceOf(screen: wref<inkCompoundWidget>, widget: wref<inkWidget>) -> Vector2 {
     let place: Vector2 = new Vector2(0.0, 0.0);
     let step: wref<inkWidget> = widget;
     let i: Int32 = 0;
-    while IsDefined(step) && step != this.screen && i < 30 {
+    while IsDefined(step) && step != screen && i < 30 {
       let parent: wref<inkCompoundWidget> = step.GetParentWidget() as inkCompoundWidget;
       if IsDefined(parent) {
         let at: Vector2 = parent.GetChildPosition(step);
@@ -192,7 +197,7 @@ public class SpotifyPanel extends IScriptable {
       while i < layer.GetNumChildren() {
         let part: wref<inkWidget> = layer.GetWidgetByIndex(i);
         let extent: Vector2 = layer.GetChildSize(part);
-        if extent.X < 3000.0 {
+        if extent.X < 3000.0 && NotEquals(part.GetName(), n"audiopsychosis_logo") {
           this.AddMover(part, extent);
         } else {
           if SpotifyPanel.Has(part, this.list) {
@@ -274,7 +279,7 @@ public class SpotifyPanel extends IScriptable {
 
   // ------------------------------------------------------ opening, closing
 
-  public static func Open(popup: ref<VehicleRadioPopupGameController>, player: wref<PlayerPuppet>, icon: wref<inkWidget>, list: wref<inkWidget>, track: wref<inkWidget>, describe: Bool) -> ref<SpotifyPanel> {
+  public static func Open(popup: ref<VehicleRadioPopupGameController>, player: wref<PlayerPuppet>, icon: wref<inkWidget>, list: wref<inkWidget>, track: wref<inkWidget>, logo: wref<inkWidget>, describe: Bool) -> ref<SpotifyPanel> {
     let panel: ref<SpotifyPanel> = new SpotifyPanel();
     panel.popup = popup;
     panel.player = player;
@@ -314,6 +319,9 @@ public class SpotifyPanel extends IScriptable {
     panel.Animate(column, -260.0, 0.0, 0.0, 1.0, 0.1, 0.26);
     let i: Int32 = 0;
     ArrayPush(panel.movers, panel.root);
+    if IsDefined(logo) {
+      ArrayPush(panel.movers, logo);
+    }
     while i < ArraySize(panel.movers) {
       panel.Slide(panel.movers[i], 0.0, panel.shift);
       i += 1;
@@ -342,7 +350,6 @@ public class SpotifyPanel extends IScriptable {
     }
     this.Shut();
     this.SetHeading("");
-    this.icon.SetVisible(true);
     let i: Int32 = 0;
     while i < ArraySize(this.movers) {
       if IsDefined(this.movers[i]) {
@@ -410,15 +417,24 @@ public class SpotifyPanel extends IScriptable {
   // -------------------------------------------------------------- layout
 
   private final func BuildShard() -> Void {
-    let x: Float = 1534.0;
-    let y: Float = 639.0;
-    let place: Vector2 = this.GetPlace(this.icon);
-    let extent: Vector2 = SpotifyPanel.GetExtent(this.icon);
-    if extent.X > 20.0 && place.X >= this.left && place.X + extent.X <= this.right && place.Y > this.topEdge && place.Y < this.topEdge + 700.0 {
-      x = place.X + extent.X / 2.0;
-      y = place.Y + extent.Y / 2.0;
+    let middle: Vector2 = SpotifyPanel.IconCenter(this.screen, this.icon);
+    this.shard = this.Box(this.root, middle.X - 192.0, middle.Y - 192.0, 384.0, 384.0);
+  }
+
+  // The middle of the station logo's frame. Before the menu is laid out, or if the numbers
+  // make no sense, the spot measured from a picture of the menu.
+  public static func IconCenter(screen: wref<inkCompoundWidget>, icon: wref<inkWidget>) -> Vector2 {
+    let place: Vector2 = SpotifyPanel.PlaceOf(screen, icon);
+    let extent: Vector2 = SpotifyPanel.GetExtent(icon);
+    let middle: Vector2 = new Vector2(place.X + extent.X / 2.0, place.Y + extent.Y / 2.0);
+    if extent.X < 20.0 || middle.X < 1240.0 || middle.X > 2000.0 || middle.Y < 350.0 || middle.Y > 1000.0 {
+      return new Vector2(1534.0, 639.0);
     }
-    this.shard = this.Box(this.root, x - 192.0, y - 192.0, 384.0, 384.0);
+    return middle;
+  }
+
+  public final func HasShard() -> Bool {
+    return this.hasShard;
   }
 
   private final func Build(r: ref<inkCanvas>) -> Void {
@@ -479,7 +495,8 @@ public class SpotifyPanel extends IScriptable {
     this.shard.RemoveAllChildren();
     ArrayClear(this.cells);
     this.cellsDone = 0;
-    this.icon.SetVisible(Equals(song.glyph, ""));
+    this.hasShard = NotEquals(song.glyph, "");
+    this.popup.NsrShowIcon();
     this.Animate(this.songTitle, 70.0, 0.0, 0.0, 1.0, 0.0, 0.2);
     this.Animate(this.songArtist, 70.0, 0.0, 0.0, 1.0, 0.05, 0.2);
     this.Animate(this.songAlbum, 70.0, 0.0, 0.0, 1.0, 0.1, 0.2);
