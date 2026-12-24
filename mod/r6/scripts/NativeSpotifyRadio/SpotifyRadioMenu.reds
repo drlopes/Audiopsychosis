@@ -1,18 +1,16 @@
-// Native Spotify Radio - prototype 0.2
+// Native Spotify Radio 0.3 - menu
 // Adds a "Spotify" row and submenus to the game's own radio popup.
-// Only @wrapMethod / @addField / @addMethod are used: vanilla code always still runs
-// for vanilla rows. Nothing is written to save games.
+// Only @wrapMethod / @addField / @addMethod are used. Nothing is written to save games.
 module NativeSpotifyRadio
 
 // -------------------------------------------------------------- station list
 
-// Adds the "Spotify" row to the list the popup loads, right below "no station".
 // The popup is the only vanilla caller of this function.
 @wrapMethod(VehiclesManagerDataHelper)
 public final static func GetRadioStations(player: ref<GameObject>) -> array<ref<IScriptable>> {
   let source: array<ref<IScriptable>> = wrappedMethod(player);
   let rows: array<ref<IScriptable>>;
-  let row: ref<SpotifyRowData> = SpotifyRowData.Create(0, "Spotify", "", -1);
+  let row: ref<SpotifyRowData> = SpotifyRowData.Create(0, "", "Spotify", "");
   let i: Int32 = 0;
   while i < ArraySize(source) {
     ArrayPush(rows, source[i]);
@@ -24,36 +22,24 @@ public final static func GetRadioStations(player: ref<GameObject>) -> array<ref<
   if ArraySize(source) == 0 {
     ArrayPush(rows, row);
   }
-  FTLog("[NativeSpotifyRadio] station list built, rows: " + IntToString(ArraySize(rows)));
   return rows;
 }
 
 // ---------------------------------------------------------------- row widget
 
-@wrapMethod(RadioStationListItemController)
-protected cb func OnDataChanged(value: Variant) -> Bool {
-  let result: Bool = wrappedMethod(value);
-  let row: ref<SpotifyRowData> = this.m_stationData as SpotifyRowData;
-  if IsDefined(row) {
-    inkTextRef.SetText(this.m_label, row.GetLabel());
-    if row.kind < 2 {
-      FTLog("[NativeSpotifyRadio] row drawn: " + row.title);
-    }
-  }
-  return result;
-}
-
+// Vanilla calls this whenever a row's data or the playing station changes.
 @wrapMethod(RadioStationListItemController)
 private final func UpdateEquializer() -> Void {
   wrappedMethod();
   let row: ref<SpotifyRowData> = this.m_stationData as SpotifyRowData;
   if IsDefined(row) {
+    inkTextRef.SetText(this.m_label, row.GetLabel());
     inkWidgetRef.SetVisible(this.m_equilizerIcon, row.isPlaying);
     inkWidgetRef.SetVisible(this.m_codeTLicon, !row.isPlaying);
   }
 }
 
-// --------------------------------------------------------------------- popup
+// ------------------------------------------------------------- popup: fields
 
 // 0 = station list, 1 = playlists, 2 = songs
 @addField(VehicleRadioPopupGameController)
@@ -66,13 +52,28 @@ private let nsrStations: array<ref<IScriptable>>;
 private let nsrPlaylists: array<ref<IScriptable>>;
 
 @addField(VehicleRadioPopupGameController)
+private let nsrTracks: array<ref<IScriptable>>;
+
+@addField(VehicleRadioPopupGameController)
+private let nsrIncoming: array<ref<IScriptable>>;
+
+@addField(VehicleRadioPopupGameController)
 private let nsrStationsIndex: Uint32;
 
 @addField(VehicleRadioPopupGameController)
 private let nsrPlaylistsIndex: Uint32;
 
 @addField(VehicleRadioPopupGameController)
-private let nsrPlaying: ref<SpotifyRowData>;
+private let nsrPlaylistId: String;
+
+@addField(VehicleRadioPopupGameController)
+private let nsrAppending: Bool;
+
+@addField(VehicleRadioPopupGameController)
+private let nsrNowUri: String;
+
+@addField(VehicleRadioPopupGameController)
+private let nsrNowText: String;
 
 @addField(VehicleRadioPopupGameController)
 private let nsrListPending: Bool;
@@ -82,6 +83,240 @@ private let nsrLastNavTime: Float;
 
 @addField(VehicleRadioPopupGameController)
 private let nsrSwallowRelease: Bool;
+
+// Request bookkeeping. A sequence of 0 means "nothing outstanding".
+@addField(VehicleRadioPopupGameController)
+private let nsrAssignedSeq: Int32;
+
+@addField(VehicleRadioPopupGameController)
+private let nsrListSeq: Int32;
+
+@addField(VehicleRadioPopupGameController)
+private let nsrNowSeq: Int32;
+
+@addField(VehicleRadioPopupGameController)
+private let nsrNowSilent: Bool;
+
+@addField(VehicleRadioPopupGameController)
+private let nsrAckSeq: Int32;
+
+@addField(VehicleRadioPopupGameController)
+private let nsrTicks: Int32;
+
+@addField(VehicleRadioPopupGameController)
+private let nsrTicking: Bool;
+
+@addField(VehicleRadioPopupGameController)
+private let nsrAskedNow: Bool;
+
+// ------------------------------------------------- popup: link to the CET part
+
+// Observed by the CET script, which writes the request and calls NsrAssign.
+@addMethod(VehicleRadioPopupGameController)
+public func NsrRequest(command: String, a: String, b: String) -> Void {}
+
+// Observed by the CET script, which delivers waiting answers through the methods below.
+@addMethod(VehicleRadioPopupGameController)
+public func NsrPoll() -> Void {}
+
+@addMethod(VehicleRadioPopupGameController)
+public func NsrAssign(seq: Int32) -> Void {
+  this.nsrAssignedSeq = seq;
+}
+
+@addMethod(VehicleRadioPopupGameController)
+public func NsrAck(seq: Int32) -> Void {
+  this.nsrAckSeq = seq;
+}
+
+@addMethod(VehicleRadioPopupGameController)
+public func NsrListBegin(seq: Int32) -> Void {
+  ArrayClear(this.nsrIncoming);
+}
+
+@addMethod(VehicleRadioPopupGameController)
+public func NsrListRow(kind: Int32, id: String, title: String, subtitle: String) -> Void {
+  ArrayPush(this.nsrIncoming, SpotifyRowData.Create(kind, id, title, subtitle));
+}
+
+@addMethod(VehicleRadioPopupGameController)
+public func NsrListEnd(seq: Int32, error: String) -> Void {
+  if seq != this.nsrListSeq || seq == 0 {
+    return;
+  }
+  this.nsrListSeq = 0;
+  if NotEquals(error, "") {
+    this.NsrListFailed(error);
+    return;
+  }
+  let select: Uint32 = 0u;
+  let rows: array<ref<IScriptable>>;
+  let i: Int32 = 0;
+  if this.nsrAppending {
+    // Everything except the trailing "load more" row, then the new page.
+    while i < ArraySize(this.nsrTracks) - 1 {
+      ArrayPush(rows, this.nsrTracks[i]);
+      i += 1;
+    }
+    select = Cast<Uint32>(ArraySize(rows));
+    i = 0;
+  }
+  while i < ArraySize(this.nsrIncoming) {
+    ArrayPush(rows, this.nsrIncoming[i]);
+    i += 1;
+  }
+  this.nsrAppending = false;
+  if ArraySize(rows) == 0 {
+    ArrayPush(rows, SpotifyRowData.Create(4, "", "Nothing here yet", ""));
+  }
+  if Cast<Int32>(select) >= ArraySize(rows) {
+    select = Cast<Uint32>(ArraySize(rows) - 1);
+  }
+  if this.nsrLevel == 1 {
+    this.nsrPlaylists = rows;
+  } else {
+    this.nsrTracks = rows;
+  }
+  this.NsrMarkPlaying(rows);
+  this.NsrShowRows(rows, select);
+}
+
+@addMethod(VehicleRadioPopupGameController)
+public func NsrNow(seq: Int32, uri: String, title: String, artist: String, playing: Bool, error: String) -> Void {
+  if seq != this.nsrNowSeq || seq == 0 {
+    return;
+  }
+  this.nsrNowSeq = 0;
+  if NotEquals(error, "") {
+    this.NsrNowFailed(error);
+    return;
+  }
+  if playing {
+    this.nsrNowUri = uri;
+    this.nsrNowText = title;
+    if NotEquals(artist, "") {
+      this.nsrNowText = title + " - " + artist;
+    }
+    this.NsrShowText(this.nsrNowText);
+  } else {
+    this.nsrNowUri = "";
+    this.nsrNowText = "";
+  }
+  this.NsrRefreshMarkers();
+}
+
+// ------------------------------------------------------ popup: request handling
+
+@addMethod(VehicleRadioPopupGameController)
+private final func NsrSend(command: String, a: String, b: String) -> Int32 {
+  this.nsrAssignedSeq = 0;
+  this.NsrRequest(command, a, b);
+  FTLog("[NativeSpotifyRadio] request " + command + " -> " + IntToString(this.nsrAssignedSeq));
+  if this.nsrAssignedSeq > 0 {
+    this.nsrTicks = 0;
+    this.NsrScheduleTick();
+  }
+  return this.nsrAssignedSeq;
+}
+
+@addMethod(VehicleRadioPopupGameController)
+private final func NsrScheduleTick() -> Void {
+  if this.nsrTicking || !IsDefined(this.m_player) {
+    return;
+  }
+  this.nsrTicking = true;
+  let tick: ref<SpotifyRadioTick> = new SpotifyRadioTick();
+  tick.popup = this;
+  GameInstance.GetDelaySystem(this.m_player.GetGame()).DelayCallback(tick, 0.1, false);
+}
+
+@addMethod(VehicleRadioPopupGameController)
+public final func NsrTick() -> Void {
+  this.nsrTicking = false;
+  if this.nsrListSeq == 0 && this.nsrNowSeq == 0 {
+    return;
+  }
+  this.nsrTicks += 1;
+  // Let the current list finish drawing before swapping it again.
+  if !this.nsrListPending || this.NsrSecondsSinceNav() >= 1.0 {
+    this.NsrPoll();
+    this.NsrCheckTimeout(this.nsrListSeq, true);
+    this.NsrCheckTimeout(this.nsrNowSeq, false);
+  }
+  if this.nsrListSeq > 0 || this.nsrNowSeq > 0 {
+    this.NsrScheduleTick();
+  }
+}
+
+@addMethod(VehicleRadioPopupGameController)
+private final func NsrCheckTimeout(seq: Int32, isList: Bool) -> Void {
+  let message: String = "";
+  if seq == 0 {
+    return;
+  }
+  if this.nsrAckSeq < seq && this.nsrTicks > 25 {
+    message = "Spotify companion is not running";
+  }
+  if this.nsrTicks > 300 {
+    message = "Spotify took too long to answer";
+  }
+  if Equals(message, "") {
+    return;
+  }
+  if isList {
+    this.nsrListSeq = 0;
+    this.NsrListFailed(message);
+  } else {
+    this.nsrNowSeq = 0;
+    this.NsrNowFailed(message);
+  }
+}
+
+@addMethod(VehicleRadioPopupGameController)
+private final func NsrListFailed(message: String) -> Void {
+  FTLog("[NativeSpotifyRadio] list failed: " + message);
+  if this.nsrAppending {
+    // Keep the songs already loaded; just report it at the top.
+    this.nsrAppending = false;
+    this.NsrSetLastRowTitle("Load more songs");
+    this.NsrShowText(message);
+    return;
+  }
+  let rows: array<ref<IScriptable>>;
+  ArrayPush(rows, SpotifyRowData.Create(4, "", message, ""));
+  this.NsrShowRows(rows, 0u);
+}
+
+@addMethod(VehicleRadioPopupGameController)
+private final func NsrNowFailed(message: String) -> Void {
+  FTLog("[NativeSpotifyRadio] playback failed: " + message);
+  if this.nsrNowSilent {
+    return;
+  }
+  this.nsrNowUri = "";
+  this.nsrNowText = "";
+  this.NsrShowText(message);
+  this.NsrRefreshMarkers();
+}
+
+@addMethod(VehicleRadioPopupGameController)
+private final func NsrAskList(command: String, a: String, b: String) -> Void {
+  this.nsrListSeq = this.NsrSend(command, a, b);
+  if this.nsrListSeq == 0 {
+    this.NsrListFailed("Spotify script is not loaded");
+  }
+}
+
+@addMethod(VehicleRadioPopupGameController)
+private final func NsrAskNow(command: String, a: String, b: String, silent: Bool) -> Void {
+  this.nsrNowSilent = silent;
+  this.nsrNowSeq = this.NsrSend(command, a, b);
+  if this.nsrNowSeq == 0 {
+    this.NsrNowFailed("Spotify script is not loaded");
+  }
+}
+
+// ---------------------------------------------------------------- popup: view
 
 @addMethod(VehicleRadioPopupGameController)
 private final func NsrSecondsSinceNav() -> Float {
@@ -95,6 +330,9 @@ private final func NsrSecondsSinceNav() -> Float {
 // scrolling and animation are the vanilla ones.
 @addMethod(VehicleRadioPopupGameController)
 private final func NsrShowRows(rows: array<ref<IScriptable>>, selectIndex: Uint32) -> Void {
+  if !IsDefined(this.m_dataSource) || !IsDefined(this.m_player) {
+    return;
+  }
   this.nsrListPending = true;
   this.nsrLastNavTime = EngineTime.ToFloat(GameInstance.GetEngineTime(this.m_player.GetGame()));
   this.m_startupIndex = selectIndex;
@@ -103,72 +341,144 @@ private final func NsrShowRows(rows: array<ref<IScriptable>>, selectIndex: Uint3
 }
 
 @addMethod(VehicleRadioPopupGameController)
+private final func NsrShowLoading() -> Void {
+  let rows: array<ref<IScriptable>>;
+  ArrayPush(rows, SpotifyRowData.Create(4, "", "Loading...", ""));
+  this.NsrShowRows(rows, 0u);
+}
+
+@addMethod(VehicleRadioPopupGameController)
+private final func NsrShowText(text: String) -> Void {
+  inkTextRef.SetText(this.m_trackName, text);
+  inkWidgetRef.SetVisible(this.m_trackName, true);
+}
+
+@addMethod(VehicleRadioPopupGameController)
+private final func NsrMarkPlaying(rows: array<ref<IScriptable>>) -> Void {
+  let i: Int32 = 0;
+  while i < ArraySize(rows) {
+    let row: ref<SpotifyRowData> = rows[i] as SpotifyRowData;
+    if IsDefined(row) {
+      row.isPlaying = row.kind == 2 && NotEquals(this.nsrNowUri, "") && Equals(row.id, this.nsrNowUri);
+      if row.kind == 0 {
+        row.isPlaying = NotEquals(this.nsrNowText, "");
+      }
+    }
+    i += 1;
+  }
+}
+
+// Updates the "playing" marker on every row, using the event vanilla rows already listen to.
+@addMethod(VehicleRadioPopupGameController)
+private final func NsrRefreshMarkers() -> Void {
+  if !IsDefined(this.m_dataSource) {
+    return;
+  }
+  this.NsrMarkPlaying(this.m_dataSource.GetArray());
+  this.NsrMarkPlaying(this.nsrStations);
+  let evt: ref<RadioStationChangedEvent> = new RadioStationChangedEvent();
+  evt.m_radioIndex = this.m_currentRadioId;
+  this.QueueEvent(evt);
+}
+
+@addMethod(VehicleRadioPopupGameController)
+private final func NsrSetLastRowTitle(title: String) -> Void {
+  let count: Int32 = ArraySize(this.nsrTracks);
+  if count == 0 {
+    return;
+  }
+  let row: ref<SpotifyRowData> = this.nsrTracks[count - 1] as SpotifyRowData;
+  if IsDefined(row) && row.kind == 3 {
+    row.title = title;
+  }
+  this.NsrRefreshMarkers();
+}
+
+@addMethod(VehicleRadioPopupGameController)
 private final func NsrGoBack() -> Void {
+  // Answers still on their way for the level being left are ignored.
+  this.nsrListSeq = 0;
+  this.nsrAppending = false;
   if this.nsrLevel == 2 {
     this.nsrLevel = 1;
     this.NsrShowRows(this.nsrPlaylists, this.nsrPlaylistsIndex);
   } else {
     this.nsrLevel = 0;
+    this.NsrMarkPlaying(this.nsrStations);
     this.NsrShowRows(this.nsrStations, this.nsrStationsIndex);
   }
 }
 
 @addMethod(VehicleRadioPopupGameController)
 private final func NsrActivateRow(row: ref<SpotifyRowData>) -> Void {
-  FTLog("[NativeSpotifyRadio] activated: " + row.title);
-  if row.kind == 0 {
-    this.nsrStations = this.m_dataSource.GetArray();
-    this.nsrStationsIndex = this.m_listController.GetSelectedIndex();
-    this.nsrPlaylists = SpotifyRadioLibrary.GetPlaylists();
-    this.nsrLevel = 1;
-    this.NsrShowRows(this.nsrPlaylists, 0u);
-    return;
+  switch row.kind {
+    case 0:
+      this.nsrStations = this.m_dataSource.GetArray();
+      this.nsrStationsIndex = this.m_listController.GetSelectedIndex();
+      this.nsrLevel = 1;
+      this.NsrShowLoading();
+      this.NsrAskList("playlists", "", "");
+      break;
+    case 1:
+      this.nsrPlaylistsIndex = this.m_listController.GetSelectedIndex();
+      this.nsrPlaylistId = row.id;
+      this.nsrLevel = 2;
+      this.NsrShowLoading();
+      this.NsrAskList("tracks", row.id, "0");
+      break;
+    case 2:
+      this.NsrPlay("play", this.nsrPlaylistId, row.id, row.GetLabel());
+      break;
+    case 3:
+      if this.nsrListSeq == 0 {
+        this.nsrAppending = true;
+        this.NsrSetLastRowTitle("Loading...");
+        this.NsrAskList("tracks", this.nsrPlaylistId, row.id);
+      }
+      break;
+    case 5:
+      this.NsrPlay("playall", row.id, "", row.title);
+      break;
+    default:
+      break;
   }
-  if row.kind == 1 {
-    this.nsrPlaylistsIndex = this.m_listController.GetSelectedIndex();
-    this.nsrLevel = 2;
-    this.NsrShowRows(this.NsrLoadTracks(row.playlistIndex), 0u);
-    return;
-  }
-  this.NsrFakePlay(row);
 }
 
-// Loads a playlist's rows and restores the "playing" marker if its song is among them.
 @addMethod(VehicleRadioPopupGameController)
-private final func NsrLoadTracks(playlistIndex: Int32) -> array<ref<IScriptable>> {
-  let rows: array<ref<IScriptable>> = SpotifyRadioLibrary.GetTracks(playlistIndex);
-  let i: Int32 = 0;
-  while i < ArraySize(rows) {
-    let row: ref<SpotifyRowData> = rows[i] as SpotifyRowData;
-    if IsDefined(row) && row.IsSameTrack(this.nsrPlaying) {
-      row.isPlaying = true;
-      this.nsrPlaying = row;
-    }
-    i += 1;
+private final func NsrPlay(command: String, playlistId: String, uri: String, label: String) -> Void {
+  // Turn the game's own station off, exactly like picking "no station".
+  if this.IsRadioReceiverActive() {
+    this.m_quickSlotsManager.SendRadioEvent(false, false, -1);
   }
-  return rows;
+  this.m_currentRadioId = -1;
+  this.nsrNowUri = uri;
+  this.nsrNowText = label;
+  this.NsrShowText(label);
+  this.NsrRefreshMarkers();
+  this.NsrAskNow(command, playlistId, uri, false);
 }
 
-// Prototype only: shows the row as playing. No sound, no radio change.
-@addMethod(VehicleRadioPopupGameController)
-private final func NsrFakePlay(row: ref<SpotifyRowData>) -> Void {
-  if IsDefined(this.nsrPlaying) {
-    this.nsrPlaying.isPlaying = false;
-  }
-  row.isPlaying = true;
-  this.nsrPlaying = row;
-  inkTextRef.SetText(this.m_trackName, row.GetLabel());
-  inkWidgetRef.SetVisible(this.m_trackName, true);
-  let evt: ref<RadioStationChangedEvent> = new RadioStationChangedEvent();
-  evt.m_radioIndex = this.m_currentRadioId;
-  this.QueueEvent(evt);
-}
+// ------------------------------------------------------ popup: vanilla functions
 
 @wrapMethod(VehicleRadioPopupGameController)
 protected func VirtualListReady() -> Void {
   this.nsrListPending = false;
-  FTLog("[NativeSpotifyRadio] list ready, level " + IntToString(this.nsrLevel) + ", rows: " + IntToString(Cast<Int32>(this.m_dataSource.GetArraySize())));
   wrappedMethod();
+  // Once per popup: if the game's radio is off, show what Spotify is playing.
+  if this.nsrLevel == 0 && !this.nsrAskedNow {
+    this.nsrAskedNow = true;
+    if !this.IsRadioReceiverActive() {
+      this.NsrAskNow("now", "", "", true);
+    }
+  }
+}
+
+@wrapMethod(VehicleRadioPopupGameController)
+private final func SetTrackName(track: CName) -> Void {
+  wrappedMethod(track);
+  if NotEquals(this.nsrNowText, "") {
+    this.NsrShowText(this.nsrNowText);
+  }
 }
 
 @wrapMethod(VehicleRadioPopupGameController)
@@ -190,6 +500,13 @@ protected func Activate() -> Void {
     this.nsrSwallowRelease = true;
     this.NsrActivateRow(row);
     return;
+  }
+  // A game station (or "no station") was picked: Spotify goes quiet.
+  if NotEquals(this.nsrNowText, "") {
+    this.nsrNowUri = "";
+    this.nsrNowText = "";
+    this.NsrRefreshMarkers();
+    this.NsrAskNow("pause", "", "", true);
   }
   wrappedMethod();
   if IsDefined(data) && IsDefined(data.m_record) {
