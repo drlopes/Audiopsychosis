@@ -15,10 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"sync"
 	"time"
 )
@@ -132,7 +129,7 @@ func (a *auth) token(force bool) (string, error) {
 		err := a.exchange(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {a.refresh}})
 		if errors.Is(err, errLoginExpired) {
 			a.refresh, a.access = "", ""
-			return "", friendly("Login expired, restart the companion")
+			return "", friendly("Spotify login expired, restart the game")
 		}
 		if err != nil {
 			return "", err
@@ -214,11 +211,13 @@ func (a *auth) login() error {
 		"code_challenge_method": {"S256"},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(sum[:])},
 	}.Encode()
-	log.Print("Opening Spotify's login page in your browser...")
+	log.Print("opening Spotify's login page in the browser")
 	if err := openURL(page); err != nil {
 		log.Printf("Could not open the browser: %v", err)
 	}
-	fmt.Printf("\nIf no page opened, copy this address into your browser:\n%s\n\n", page)
+	if testing() {
+		log.Print(page)
+	}
 
 	select {
 	case res := <-done:
@@ -238,15 +237,4 @@ func (a *auth) login() error {
 	}
 }
 
-func openURL(target string) error {
-	if os.Getenv("NSR_TEST_ACCOUNTS") != "" {
-		return nil
-	}
-	if runtime.GOOS == "windows" {
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", target).Start()
-	}
-	if strings.HasPrefix(target, "http") {
-		return exec.Command("xdg-open", target).Start()
-	}
-	return errors.New("only supported on Windows")
-}
+func testing() bool { return os.Getenv("NSR_TEST_ACCOUNTS") != "" }

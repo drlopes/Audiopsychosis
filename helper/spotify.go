@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,6 +26,8 @@ const (
 type friendly string
 
 func (f friendly) Error() string { return string(f) }
+
+const errNoDevice = friendly("Spotify is not ready on this PC yet")
 
 type apiError struct {
 	status  int
@@ -95,6 +98,9 @@ type spotify struct {
 	known  map[string]track // uri -> details, for titles
 	liked  []string         // liked song uris loaded so far, in order
 	device string
+
+	launched   atomic.Bool // this program started the app, so it also closes it
+	launchedAt atomic.Int64
 }
 
 func env(name, fallback string) string {
@@ -114,28 +120,32 @@ func newSpotify(clientID string) *spotify {
 	}
 }
 
-// connect logs in, then makes sure the Spotify app is available as a player.
-func (s *spotify) connect(openApp bool) {
+// connect gets the Spotify app going, then logs in.
+func (s *spotify) connect() {
+	s.ensureApp()
 	if err := s.auth.start(); err != nil {
 		if errors.Is(err, errOffline) {
-			log.Printf("Could not reach Spotify yet, will keep trying when the game asks: %v", err)
+			log.Printf("could not reach Spotify yet, will keep trying when the game asks: %v", err)
 			return
 		}
-		log.Printf("Login failed: %v", err)
-		log.Print("Close this window and start the companion again to retry.")
+		log.Printf("login failed, restart the game to try again: %v", err)
 		return
 	}
-	log.Print("Connected to Spotify. Keep this window open while you play.")
-	if _, err := s.findDevice(); err != nil {
-		if openApp && statusOf(err) == 0 {
-			log.Print("Opening the Spotify app...")
-			if err := openURL("spotify:"); err != nil {
-				log.Printf("Could not open it, please start Spotify yourself: %v", err)
-			}
-		} else {
-			log.Printf("Spotify app not found yet: %v", err)
-		}
+	log.Print("connected to Spotify")
+}
+
+// ensureApp starts Spotify out of sight unless it is already running.
+func (s *spotify) ensureApp() {
+	if spotifyRunning() {
+		return
 	}
+	log.Print("starting Spotify hidden")
+	if !launchSpotify() {
+		log.Print("could not start Spotify")
+		return
+	}
+	s.launched.Store(true)
+	s.launchedAt.Store(time.Now().Unix())
 }
 
 func (s *spotify) call(method, path string, body, out any) error {
@@ -321,36 +331,72 @@ func (s *spotify) findDevice() (string, error) {
 	if active != "" {
 		return active, nil
 	}
-	return "", friendly("Open the Spotify app on this PC")
+	return "", errNoDevice
 }
 
-func (s *spotify) startPlayback(body map[string]any) error {
+func (s *spotify) setDevice(id string) {
+	s.mu.Lock()
+	s.device = id
+	s.mu.Unlock()
+}
+
+// withDevice runs call with the Spotify app on this PC as its target. If the app was
+// only just started, or was closed by the user, it waits for it to come up.
+func (s *spotify) withDevice(call func(device string) error) error {
+	deadline := time.Now().Add(20 * time.Second)
 	for attempt := 0; ; attempt++ {
 		s.mu.Lock()
 		device := s.device
 		s.mu.Unlock()
+		var err error
 		if device == "" {
-			var err error
-			if device, err = s.findDevice(); err != nil {
+			if device, err = s.findDevice(); err == nil {
+				s.setDevice(device)
+			}
+		}
+		if err == nil {
+			err = call(device)
+			if statusOf(err) != http.StatusNotFound {
 				return err
 			}
-			s.mu.Lock()
-			s.device = device
-			s.mu.Unlock()
-		}
-		err := s.call("PUT", "/me/player/play?device_id="+url.QueryEscape(device), body, nil)
-		if statusOf(err) == http.StatusNotFound && attempt == 0 {
 			// Spotify was restarted and has a new device id.
-			s.mu.Lock()
-			s.device = ""
-			s.mu.Unlock()
-			continue
+			s.setDevice("")
+			if attempt == 0 {
+				continue
+			}
+			err = errNoDevice
 		}
-		if statusOf(err) == http.StatusNotFound {
-			return friendly("Open the Spotify app on this PC")
+		if !errors.Is(err, errNoDevice) {
+			return err
 		}
-		return err
+		s.ensureApp()
+		starting := time.Since(time.Unix(s.launchedAt.Load(), 0)) < 45*time.Second
+		if !starting || time.Now().After(deadline) {
+			return errNoDevice
+		}
+		time.Sleep(time.Second)
 	}
+}
+
+func (s *spotify) startPlayback(body any) error {
+	return s.withDevice(func(device string) error {
+		return s.call("PUT", "/me/player/play?device_id="+url.QueryEscape(device), body, nil)
+	})
+}
+
+func (s *spotify) resume() error {
+	err := s.startPlayback(nil)
+	// Already playing.
+	if statusOf(err) == http.StatusForbidden {
+		return nil
+	}
+	return err
+}
+
+func (s *spotify) next() error {
+	return s.withDevice(func(device string) error {
+		return s.call("POST", "/me/player/next?device_id="+url.QueryEscape(device), nil, nil)
+	})
 }
 
 func (s *spotify) play(playlist, uri string) (string, string, string, error) {
@@ -382,7 +428,7 @@ func (s *spotify) playAll(playlist string) (string, string, string, error) {
 	// Spotify needs a moment before it reports the new song.
 	for i := 0; i < 4; i++ {
 		time.Sleep(500 * time.Millisecond)
-		if uri, title, artist, playing, err := s.now(); err == nil && playing && title != "" {
+		if uri, title, artist, err := s.now(); err == nil && title != "" {
 			return uri, title, artist, nil
 		}
 	}
@@ -398,20 +444,19 @@ func (s *spotify) pause() error {
 	return err
 }
 
-func (s *spotify) now() (uri, title, artist string, playing bool, err error) {
+// now is the song the Spotify app on a computer is at, playing or paused.
+func (s *spotify) now() (uri, title, artist string, err error) {
 	var out struct {
-		Playing bool   `json:"is_playing"`
-		Item    *track `json:"item"`
-		Device  struct {
+		Item   *track `json:"item"`
+		Device struct {
 			Type string `json:"type"`
 		} `json:"device"`
 	}
 	if err = s.call("GET", "/me/player?additional_types=track,episode", nil, &out); err != nil {
 		return
 	}
-	// Music on a phone or speaker is not the game's business.
-	if out.Playing && out.Item != nil && strings.EqualFold(out.Device.Type, "Computer") {
-		return out.Item.URI, out.Item.Name, out.Item.artist(), true, nil
+	if out.Item != nil && strings.EqualFold(out.Device.Type, "Computer") {
+		return out.Item.URI, out.Item.Name, out.Item.artist(), nil
 	}
 	return
 }

@@ -1,4 +1,4 @@
-// Native Spotify Radio 0.3 - row data
+// Native Spotify Radio 0.4 - row data
 module NativeSpotifyRadio
 
 // Extends the game's own row data, so the game's own row widget can draw it.

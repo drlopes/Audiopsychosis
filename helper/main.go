@@ -1,15 +1,14 @@
-// Native Spotify Radio companion 0.3
+// Native Spotify Radio helper 0.4
 //
 // Reads requests the game script writes to request.json, talks to Spotify's Web API,
-// and writes answers to response.json. Audio is played by the normal Spotify app.
+// and writes answers to response.json. Audio is played by the normal Spotify app, which
+// it starts hidden and closes again after the game.
 package main
 
 import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"fmt"
-	"io"
 	"log"
 	"net"
 	"os"
@@ -125,7 +124,7 @@ func (b *bridge) answer(r reply) {
 
 func isList(c command) bool { return c.Command == "playlists" || c.Command == "tracks" }
 
-func handle(s *spotify, c command) reply {
+func handle(s *spotify, p *player, session string, c command) reply {
 	out := reply{Seq: c.Seq, Type: "now"}
 	if isList(c) {
 		out.Type = "list"
@@ -137,15 +136,26 @@ func handle(s *spotify, c command) reply {
 	case "tracks":
 		out.Rows, err = s.tracks(c.A, c.B)
 	case "play":
-		out.URI, out.Title, out.Artist, err = s.play(c.A, c.B)
+		err = p.start(c.Seq, session, func() (e error) {
+			out.URI, out.Title, out.Artist, e = s.play(c.A, c.B)
+			return
+		})
 		out.Playing = err == nil
 	case "playall":
-		out.URI, out.Title, out.Artist, err = s.playAll(c.A)
+		err = p.start(c.Seq, session, func() (e error) {
+			out.URI, out.Title, out.Artist, e = s.playAll(c.A)
+			return
+		})
 		out.Playing = err == nil
-	case "pause":
-		err = s.pause()
+	case "next":
+		if p.isEngaged() {
+			err = p.start(c.Seq, session, s.next)
+		}
 	case "now":
-		out.URI, out.Title, out.Artist, out.Playing, err = s.now()
+		if p.isEngaged() {
+			out.URI, out.Title, out.Artist, err = s.now()
+			out.Playing = err == nil && out.Title != ""
+		}
 	default:
 		err = errors.New("Unknown request")
 	}
@@ -173,53 +183,33 @@ func loadClientID(dir string) (string, error) {
 	return c.ClientID, nil
 }
 
-func fail(format string, args ...any) {
-	log.Printf(format, args...)
-	fmt.Println("\nPress Enter to close.")
-	fmt.Scanln()
-	os.Exit(1)
-}
-
-func main() {
-	log.SetFlags(log.Ltime)
-	exe, _ := os.Executable()
-	dir := flag.String("dir", filepath.Dir(exe), "the mod's folder inside cyber_engine_tweaks\\mods")
-	noOpen := flag.Bool("no-open", false, "do not start the Spotify app")
-	flag.Parse()
-
-	// Vortex keeps a second copy in its staging folder; that one can't reach the game.
-	if _, err := os.Stat(filepath.Join(*dir, "..", "..", "..", "..", "Cyberpunk2077.exe")); err != nil {
-		fail("This copy is not inside the game folder.\nStart the one in:\n  Cyberpunk 2077\\bin\\x64\\plugins\\cyber_engine_tweaks\\mods\\NativeSpotifyRadio")
-	}
-	// Holding this local port stops two copies from running at once.
-	guard, err := net.Listen("tcp", "127.0.0.1:48898")
-	if err != nil {
-		fail("The companion is already running.")
-	}
-	defer guard.Close()
-
-	if f, err := os.Create(filepath.Join(*dir, "companion.log")); err == nil {
-		defer f.Close()
-		log.SetOutput(io.MultiWriter(os.Stdout, f))
-	}
-	log.Print("Native Spotify Radio companion 0.3")
-
-	clientID, err := loadClientID(*dir)
-	if err != nil {
-		fail("Could not read companion-config.json: %v", err)
-	}
-	s := newSpotify(clientID)
-	go s.connect(!*noOpen)
-
-	b := &bridge{dir: *dir}
-	// Requests from before the companion started are stale.
-	if r, ok := b.read(); ok {
-		b.session = r.Session
-		for _, c := range r.Commands {
-			b.last = max(b.last, c.Seq)
+// guard makes sure only one helper runs. After a quick game restart the previous
+// one may still be closing Spotify, so give it a moment.
+func guard() (net.Listener, error) {
+	var err error
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+		var l net.Listener
+		if l, err = net.Listen("tcp", "127.0.0.1:48898"); err == nil {
+			return l, nil
 		}
 	}
+	return nil, err
+}
+
+func gameProcess(pid int) int {
+	for end := time.Now().Add(10 * time.Minute); pid == 0 && time.Now().Before(end); time.Sleep(time.Second) {
+		pid = findGame()
+	}
+	return pid
+}
+
+func serve(s *spotify, p *player, b *bridge, done <-chan struct{}) {
 	for {
+		select {
+		case <-done:
+			return
+		case <-time.After(40 * time.Millisecond):
+		}
 		fresh := b.take()
 		for i, c := range fresh {
 			superseded := false
@@ -227,9 +217,73 @@ func main() {
 				superseded = superseded || (isList(c) && isList(later))
 			}
 			if !superseded {
-				b.answer(handle(s, c))
+				b.answer(handle(s, p, b.session, c))
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+func main() {
+	log.SetFlags(log.Ltime)
+	exe, _ := os.Executable()
+	dir := flag.String("dir", filepath.Dir(exe), "the mod's folder inside cyber_engine_tweaks\\mods")
+	pid := flag.Int("game-pid", 0, "the game's process id; without it, waits for the game to start")
+	flag.Parse()
+
+	// Vortex keeps a second copy in its staging folder; that one can't reach the game.
+	if _, err := os.Stat(filepath.Join(*dir, "..", "..", "..", "..", "Cyberpunk2077.exe")); err != nil {
+		log.Fatal("this copy is not inside the game folder")
+	}
+	lock, err := guard()
+	if err != nil {
+		log.Fatal("the helper is already running")
+	}
+	defer lock.Close()
+	if f, err := os.Create(filepath.Join(*dir, "companion.log")); err == nil {
+		defer f.Close()
+		log.SetOutput(f)
+	}
+	log.Print("Native Spotify Radio helper 0.4")
+
+	clientID, err := loadClientID(*dir)
+	if err != nil {
+		log.Fatalf("could not read companion-config.json: %v", err)
+	}
+	game := gameProcess(*pid)
+	if game == 0 {
+		log.Print("the game was not started")
+		return
+	}
+
+	s := newSpotify(clientID)
+	p := newPlayer(s, *dir)
+	b := &bridge{dir: *dir}
+	// Requests from before the helper started are stale.
+	if r, ok := b.read(); ok {
+		b.session = r.Session
+		for _, c := range r.Commands {
+			b.last = max(b.last, c.Seq)
+		}
+	}
+	done, audioFinished := make(chan struct{}), make(chan struct{})
+	go s.connect()
+	go serve(s, p, b, done)
+	go p.run(done)
+	go audioLoop(p.loudness, done, audioFinished)
+
+	if !waitForGame(game) {
+		log.Print("could not watch the game process")
+	}
+	log.Print("the game has closed")
+	p.stop()
+	close(done)
+	select {
+	case <-audioFinished:
+	case <-time.After(3 * time.Second):
+	}
+	if s.launched.Load() {
+		log.Print("closing Spotify")
+		closeSpotify()
+	}
+	log.Print("bye")
 }

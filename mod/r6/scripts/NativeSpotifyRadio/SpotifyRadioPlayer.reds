@@ -1,0 +1,274 @@
+// Native Spotify Radio 0.4 - Spotify as a radio source
+// Lives on the player while the game runs. None of these fields are saved.
+module NativeSpotifyRadio
+
+@addField(PlayerPuppet)
+private let nsrActive: Bool;
+
+@addField(PlayerPuppet)
+private let nsrPaused: Bool;
+
+// The vehicle the music comes from, while mounted and (without radio sync) after leaving it.
+@addField(PlayerPuppet)
+private let nsrVehicle: wref<VehicleObject>;
+
+@addField(PlayerPuppet)
+private let nsrMounted: Bool;
+
+@addField(PlayerPuppet)
+private let nsrLeftInVehicle: Bool;
+
+@addField(PlayerPuppet)
+private let nsrOutOfRange: Bool;
+
+@addField(PlayerPuppet)
+private let nsrKnown: Bool;
+
+// Observed by the CET script, which passes the command to the companion.
+@addMethod(PlayerPuppet)
+public func NsrCommand(command: String) -> Void {}
+
+@addMethod(PlayerPuppet)
+public final func NsrIsActive() -> Bool {
+  return this.nsrActive;
+}
+
+@addMethod(PlayerPuppet)
+public final func NsrIsPaused() -> Bool {
+  return this.nsrPaused;
+}
+
+// A new player object appears after loading or fast travel; the CET script hands the state over.
+@addMethod(PlayerPuppet)
+public final func NsrIsKnown() -> Bool {
+  return this.nsrKnown;
+}
+
+@addMethod(PlayerPuppet)
+public final func NsrRestore(active: Bool, paused: Bool) -> Void {
+  this.nsrKnown = true;
+  this.nsrActive = active;
+  this.nsrPaused = paused;
+}
+
+@addMethod(PlayerPuppet)
+public final func NsrStart() -> Void {
+  this.nsrKnown = true;
+  this.nsrActive = true;
+  this.nsrPaused = false;
+  this.nsrLeftInVehicle = false;
+  this.nsrOutOfRange = false;
+  this.nsrVehicle = this.NsrGetRadioVehicle();
+  this.nsrMounted = IsDefined(this.nsrVehicle);
+  this.NsrSilenceGameRadio();
+}
+
+@addMethod(PlayerPuppet)
+public final func NsrStop() -> Void {
+  this.nsrActive = false;
+  this.nsrPaused = false;
+  this.nsrLeftInVehicle = false;
+}
+
+@addMethod(PlayerPuppet)
+public final func NsrTogglePause() -> Void {
+  this.nsrPaused = !this.nsrPaused;
+}
+
+// The radio key: next song when "cycle stations" is on in the game's settings, otherwise pause/resume.
+@addMethod(PlayerPuppet)
+public final func NsrRadioKey(cycle: Bool) -> Void {
+  if cycle && !this.nsrPaused {
+    this.NsrCommand("next");
+  } else {
+    this.NsrTogglePause();
+  }
+}
+
+// The metro counts as being on foot, as it does for the game's own pocket radio.
+@addMethod(PlayerPuppet)
+private final func NsrGetRadioVehicle() -> wref<VehicleObject> {
+  let vehicle: wref<VehicleObject>;
+  if StatusEffectSystem.ObjectHasStatusEffectWithTag(this, n"MetroRide") {
+    return null;
+  }
+  VehicleComponent.GetVehicle(this.GetGame(), this, vehicle);
+  return vehicle;
+}
+
+// Same event the game sends for "no station". Only sent where a station is really on.
+@addMethod(PlayerPuppet)
+private final func NsrSilenceGameRadio() -> Void {
+  let evt: ref<VehicleRadioEvent> = new VehicleRadioEvent();
+  evt.toggle = false;
+  evt.setStation = false;
+  evt.station = -1;
+  if IsDefined(this.nsrVehicle) && this.nsrVehicle.IsRadioReceiverActive() {
+    this.nsrVehicle.QueueEvent(evt);
+  }
+  if IsDefined(this.m_pocketRadio) && this.m_pocketRadio.IsActive() {
+    this.QueueEvent(evt);
+  }
+}
+
+@addMethod(PlayerPuppet)
+private final func NsrGetVolume(name: CName) -> Float {
+  let settings: ref<UserSettings> = GameInstance.GetSettingsSystem(this.GetGame());
+  if !settings.HasGroup(n"/audio/volume") {
+    return 1.0;
+  }
+  let group: ref<ConfigGroup> = settings.GetGroup(n"/audio/volume");
+  if !group.HasVar(name) {
+    return 1.0;
+  }
+  let value: ref<ConfigVarInt> = group.GetVar(name) as ConfigVarInt;
+  if !IsDefined(value) {
+    return 1.0;
+  }
+  return ClampF(Cast<Float>(value.GetValue()) / 100.0, 0.0, 1.0);
+}
+
+@addMethod(PlayerPuppet)
+private final func NsrIsGameSilent() -> Bool {
+  let game: GameInstance = this.GetGame();
+  let blackboards: ref<BlackboardSystem> = GameInstance.GetBlackboardSystem(game);
+  if blackboards.Get(GetAllBlackboardDefs().UI_System).GetBool(GetAllBlackboardDefs().UI_System.IsInMenu) {
+    return true;
+  }
+  if blackboards.Get(GetAllBlackboardDefs().PhotoMode).GetBool(GetAllBlackboardDefs().PhotoMode.IsActive) {
+    return true;
+  }
+  return GameInstance.GetTimeSystem(game).IsPausedState();
+}
+
+// Called about ten times a second by the CET script.
+// Returns "<active> <playing> <left> <right>", loudness in thousandths.
+@addMethod(PlayerPuppet)
+public final func NsrUpdate() -> String {
+  if !this.nsrActive {
+    return "0 0 0 0";
+  }
+  let vehicle: wref<VehicleObject> = this.NsrGetRadioVehicle();
+  if IsDefined(vehicle) {
+    this.nsrVehicle = vehicle;
+    this.nsrMounted = true;
+    this.nsrLeftInVehicle = false;
+  } else {
+    if this.nsrMounted {
+      // Just got out, or was thrown out. With the game's "sync to car radio" setting the
+      // music follows on the Radioport, without it the music stays with the vehicle.
+      this.nsrMounted = false;
+      this.nsrLeftInVehicle = !this.m_pocketRadio.GetNsrSync();
+      this.nsrOutOfRange = false;
+    }
+  }
+  // Whatever switched a station back on (mounting, crashes, quests): Spotify keeps the radio.
+  this.NsrSilenceGameRadio();
+
+  let playing: Bool = !this.nsrPaused && !this.NsrIsGameSilent();
+  let left: Float = 1.0;
+  let right: Float = 1.0;
+  let volume: Float;
+  if IsDefined(vehicle) {
+    volume = this.NsrGetVolume(n"CarRadioVolume");
+  } else {
+    if this.nsrLeftInVehicle {
+      volume = this.NsrGetVolume(n"CarRadioVolume");
+      this.NsrGetVehiclePosition(left, right);
+      if this.nsrOutOfRange {
+        playing = false;
+      }
+    } else {
+      volume = this.NsrGetVolume(n"RadioportVolume");
+      // Calls, clubs, quest scenes: where the game silences the Radioport.
+      if this.m_pocketRadio.IsRestricted() {
+        playing = false;
+      }
+    }
+  }
+  if StatusEffectSystem.ObjectHasStatusEffectWithTag(this, n"PhoneCall") {
+    volume *= 0.5;
+  }
+  volume = PowF(volume * this.NsrGetVolume(n"MasterVolume"), 1.5);
+  return "1 " + (playing ? "1 " : "0 ") + IntToString(RoundMath(left * volume * 1000.0)) + " " + IntToString(RoundMath(right * volume * 1000.0));
+}
+
+// Loudness and direction of the vehicle's radio for someone standing outside.
+@addMethod(PlayerPuppet)
+private final func NsrGetVehiclePosition(out left: Float, out right: Float) -> Void {
+  left = 0.0;
+  right = 0.0;
+  if !IsDefined(this.nsrVehicle) {
+    this.nsrOutOfRange = true;
+    return;
+  }
+  let here: Vector4 = this.GetWorldPosition();
+  let there: Vector4 = this.nsrVehicle.GetWorldPosition();
+  let distance: Float = Vector4.Distance(here, there);
+  // Paused beyond 45 m, back on under 40 m.
+  if distance > 45.0 {
+    this.nsrOutOfRange = true;
+  }
+  if distance < 40.0 {
+    this.nsrOutOfRange = false;
+  }
+  let gain: Float = 0.6 * PowF(3.0 / MaxF(distance, 3.0), 1.2);
+  gain *= ClampF((40.0 - distance) / 10.0, 0.0, 1.0);
+  let camera: Vector4 = GameInstance.GetCameraSystem(this.GetGame()).GetActiveCameraRight();
+  let dx: Float = there.X - here.X;
+  let dy: Float = there.Y - here.Y;
+  let flat: Float = MaxF(SqrtF(dx * dx + dy * dy), 0.01);
+  // -1 = fully left, 1 = fully right. Eases to the middle when standing next to it.
+  let side: Float = ClampF((dx * camera.X + dy * camera.Y) / flat, -1.0, 1.0) * ClampF(flat / 3.0, 0.0, 1.0);
+  left = gain * SqrtF(1.0 - 0.75 * MaxF(side, 0.0));
+  right = gain * SqrtF(1.0 - 0.75 * MaxF(-side, 0.0));
+}
+
+// ------------------------------------------------------------- the radio key
+
+@addMethod(PocketRadio)
+public final func GetNsrSync() -> Bool {
+  return IsDefined(this.m_settings) && this.m_settings.GetSyncToCarRadio();
+}
+
+// The player gets this event both on foot and in a vehicle, so the key is handled once, here.
+@wrapMethod(PocketRadio)
+public final func HandleRadioToggleEvent(evt: ref<RadioToggleEvent>) -> Void {
+  if IsDefined(this.m_player) && this.m_player.NsrIsActive() {
+    this.m_player.NsrRadioKey(this.m_settings.GetCycleButtonPress());
+    return;
+  }
+  wrappedMethod(evt);
+}
+
+// "Cycle stations" in a vehicle arrives as this event, without a station.
+@wrapMethod(PocketRadio)
+public final func HandleVehicleRadioEvent(evt: ref<VehicleRadioEvent>) -> Void {
+  if evt.toggle && !evt.setStation && IsDefined(this.m_player) && this.m_player.NsrIsActive() {
+    this.m_player.NsrRadioKey(true);
+    return;
+  }
+  wrappedMethod(evt);
+}
+
+@addMethod(VehicleComponent)
+private final func NsrOwnsRadio() -> Bool {
+  return IsDefined(this.m_mountedPlayer) && this.m_mountedPlayer.NsrIsActive();
+}
+
+// The vehicle's half of the same key press: its own radio stays off while Spotify plays.
+@wrapMethod(VehicleComponent)
+protected cb func OnRadioToggleEvent(evt: ref<RadioToggleEvent>) -> Bool {
+  if this.NsrOwnsRadio() {
+    return false;
+  }
+  return wrappedMethod(evt);
+}
+
+@wrapMethod(VehicleComponent)
+protected cb func OnVehicleRadioEvent(evt: ref<VehicleRadioEvent>) -> Bool {
+  if evt.toggle && !evt.setStation && this.NsrOwnsRadio() {
+    return false;
+  }
+  return wrappedMethod(evt);
+}

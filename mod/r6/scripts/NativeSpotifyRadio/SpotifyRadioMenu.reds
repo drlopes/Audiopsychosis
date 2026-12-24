@@ -1,4 +1,4 @@
-// Native Spotify Radio 0.3 - menu
+// Native Spotify Radio 0.4 - menu
 // Adds a "Spotify" row and submenus to the game's own radio popup.
 // Only @wrapMethod / @addField / @addMethod are used. Nothing is written to save games.
 module NativeSpotifyRadio
@@ -108,6 +108,9 @@ private let nsrTicking: Bool;
 
 @addField(VehicleRadioPopupGameController)
 private let nsrAskedNow: Bool;
+
+@addField(VehicleRadioPopupGameController)
+private let nsrLastPlayTime: Float;
 
 // ------------------------------------------------- popup: link to the CET part
 
@@ -255,7 +258,7 @@ private final func NsrCheckTimeout(seq: Int32, isList: Bool) -> Void {
     return;
   }
   if this.nsrAckSeq < seq && this.nsrTicks > 25 {
-    message = "Spotify companion is not running";
+    message = "Spotify helper is not running";
   }
   if this.nsrTicks > 300 {
     message = "Spotify took too long to answer";
@@ -293,6 +296,7 @@ private final func NsrNowFailed(message: String) -> Void {
   if this.nsrNowSilent {
     return;
   }
+  this.m_player.NsrStop();
   this.nsrNowUri = "";
   this.nsrNowText = "";
   this.NsrShowText(message);
@@ -362,6 +366,9 @@ private final func NsrMarkPlaying(rows: array<ref<IScriptable>>) -> Void {
       row.isPlaying = row.kind == 2 && NotEquals(this.nsrNowUri, "") && Equals(row.id, this.nsrNowUri);
       if row.kind == 0 {
         row.isPlaying = NotEquals(this.nsrNowText, "");
+      }
+      if !IsDefined(this.m_player) || this.m_player.NsrIsPaused() {
+        row.isPlaying = false;
       }
     }
     i += 1;
@@ -446,10 +453,19 @@ private final func NsrActivateRow(row: ref<SpotifyRowData>) -> Void {
 
 @addMethod(VehicleRadioPopupGameController)
 private final func NsrPlay(command: String, playlistId: String, uri: String, label: String) -> Void {
-  // Turn the game's own station off, exactly like picking "no station".
-  if this.IsRadioReceiverActive() {
-    this.m_quickSlotsManager.SendRadioEvent(false, false, -1);
+  let now: Float = EngineTime.ToFloat(GameInstance.GetEngineTime(this.m_player.GetGame()));
+  if now - this.nsrLastPlayTime < 0.25 {
+    return;
   }
+  this.nsrLastPlayTime = now;
+  // Picking the song that is already on pauses or resumes it.
+  if Equals(command, "play") && this.m_player.NsrIsActive() && Equals(uri, this.nsrNowUri) {
+    this.m_player.NsrTogglePause();
+    this.NsrRefreshMarkers();
+    return;
+  }
+  // Also turns the game's own station off, like picking "no station".
+  this.m_player.NsrStart();
   this.m_currentRadioId = -1;
   this.nsrNowUri = uri;
   this.nsrNowText = label;
@@ -464,10 +480,10 @@ private final func NsrPlay(command: String, playlistId: String, uri: String, lab
 protected func VirtualListReady() -> Void {
   this.nsrListPending = false;
   wrappedMethod();
-  // Once per popup: if the game's radio is off, show what Spotify is playing.
+  // Once per popup: if Spotify is the current radio source, show its song.
   if this.nsrLevel == 0 && !this.nsrAskedNow {
     this.nsrAskedNow = true;
-    if !this.IsRadioReceiverActive() {
+    if this.m_player.NsrIsActive() {
       this.NsrAskNow("now", "", "", true);
     }
   }
@@ -502,11 +518,12 @@ protected func Activate() -> Void {
     return;
   }
   // A game station (or "no station") was picked: Spotify goes quiet.
-  if NotEquals(this.nsrNowText, "") {
+  if IsDefined(data) && this.m_player.NsrIsActive() {
+    this.m_player.NsrStop();
+    this.nsrNowSeq = 0;
     this.nsrNowUri = "";
     this.nsrNowText = "";
     this.NsrRefreshMarkers();
-    this.NsrAskNow("pause", "", "", true);
   }
   wrappedMethod();
   if IsDefined(data) && IsDefined(data.m_record) {
