@@ -1,4 +1,4 @@
-/* Audiopsychosis 0.9.1 - RED4ext plugin
+/* Audiopsychosis 1.0 - RED4ext plugin
  *
  * Starts the helper program together with the game. That is all it does: it uses RED4ext
  * as a loader only (no hooks, no game addresses), so it is independent of the game version.
@@ -18,7 +18,7 @@ __declspec(dllexport) uint32_t Supports(void) { return 0; } /* API v0, accepted 
 
 __declspec(dllexport) void Query(PluginInfo *info)
 {
-    const SemVer sdk = {0, 5, 0, 0, 0}, version = {0, 9, 1, 0, 0};
+    const SemVer sdk = {0, 5, 0, 0, 0}, version = {1, 0, 0, 0, 0};
     const FileVer any = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF}; /* runtime independent */
     info->sdk = sdk;
     info->name = L"Audiopsychosis";
