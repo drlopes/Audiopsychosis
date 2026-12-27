@@ -1,6 +1,6 @@
 # Audiopsychosis roadmap
 
-Version 1.1, 27 December 2026. Made for Cyberpunk 2077 2.5.
+Version 1.2, 27 December 2026. Made for Cyberpunk 2077 2.5.
 
 ## Next up
 

@@ -357,17 +357,38 @@ type playback struct {
 	Playing  bool   `json:"is_playing"`
 	Item     *track `json:"item"`
 	Device   struct {
-		Type string `json:"type"`
+		Name   string `json:"name"`
+		Type   string `json:"type"`
+		Volume *int   `json:"volume_percent"`
 	} `json:"device"`
 }
 
 func (s *spotify) playback() (playback, error) {
 	var out playback
 	err := s.call("GET", "/me/player?additional_types=track,episode", nil, &out)
+	if err == nil && out.Device.Type != "" {
+		s.noteDevice(out)
+	}
 	if err == nil && !strings.EqualFold(out.Device.Type, "Computer") {
 		out.Item = nil
 	}
 	return out, err
+}
+
+// noteDevice logs where Spotify plays and how loud its own volume bar is, when that changes.
+func (s *spotify) noteDevice(p playback) {
+	volume := "unknown volume"
+	if p.Device.Volume != nil {
+		volume = fmt.Sprintf("Spotify's own volume at %d%%", *p.Device.Volume)
+	}
+	now := fmt.Sprintf("Spotify plays on %q (%s), %s", p.Device.Name, p.Device.Type, volume)
+	s.mu.Lock()
+	changed := now != s.told
+	s.told = now
+	s.mu.Unlock()
+	if changed {
+		log.Print(now)
+	}
 }
 
 func (s *spotify) upNext() []string {

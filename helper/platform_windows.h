@@ -8,4 +8,5 @@ int nsr_find_game(void);
 int nsr_audio_init(void);
 void nsr_audio_apply(float left, float right);
 int nsr_audio_sessions(void);
+void nsr_audio_describe(char *out, int size, float *peak);
 void nsr_audio_shutdown(void);

@@ -45,7 +45,7 @@ This writes `dist/Audiopsychosis-<version>.zip`, ready to install with Vortex. *
 
 ## New version
 
-Update the version number wherever `grep -rn "1\.1" mod helper launcher ROADMAP.md` finds it, then commit and tag it (`git tag -a v1.2 -m "Audiopsychosis 1.2"`).
+Update the version number wherever `grep -rn "1\.2" mod helper launcher ROADMAP.md` finds it, then commit and tag it (`git tag -a v1.3 -m "Audiopsychosis 1.3"`).
 
 Versions up to 0.4 were called Native Spotify Radio. The source of 0.1 was not kept.
 

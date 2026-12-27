@@ -1,4 +1,4 @@
-// Audiopsychosis helper 1.1
+// Audiopsychosis helper 1.2
 //
 // Reads requests the game script writes to request.json, talks to Spotify's Web API,
 // and writes answers to response.json. Audio is played by the normal Spotify app, which
@@ -245,7 +245,7 @@ func main() {
 		defer f.Close()
 		log.SetOutput(f)
 	}
-	log.Print("Audiopsychosis helper 1.1")
+	log.Print("Audiopsychosis helper 1.2")
 
 	clientID, err := loadClientID(*dir)
 	if err != nil {

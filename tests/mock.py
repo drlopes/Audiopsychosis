@@ -48,7 +48,7 @@ class H(BaseHTTPRequestHandler):
             if b: x=(b.get('offset') or {}).get('uri') or (b.get('uris') or ['spotify:track:t0'])[0]; S['pre']=x.split(':')[2][0]; S['cur']=int(x.split(':')[2][1:])
             S['playing']=True; return s.out(204)
         if p=='/me/player/pause': S['playing']=False; return s.out(204)
-        if p=='/me/player': return s.out(200,dict(is_playing=S['playing'],progress_ms=5000,item=tr(S['cur'],S['pre']),device=dict(type=S.get('dt','Computer')))) if S['cur'] is not None else s.out(204)
+        if p=='/me/player': return s.out(200,dict(is_playing=S['playing'],progress_ms=5000,item=tr(S['cur'],S['pre']),device=dict(name='SOMEPC',type=S.get('dt','Computer'),volume_percent=0))) if S['cur'] is not None else s.out(204)
         s.out(404,dict(error=dict(message='nope')))
     do_GET=do_PUT=go
 ThreadingHTTPServer(('127.0.0.1',9911),H).serve_forever()

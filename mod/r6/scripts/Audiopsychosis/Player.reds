@@ -1,4 +1,4 @@
-// Audiopsychosis 1.1 - Spotify as a radio source
+// Audiopsychosis 1.2 - Spotify as a radio source
 // Lives on the player while the game runs. None of these fields are saved.
 module Audiopsychosis
 

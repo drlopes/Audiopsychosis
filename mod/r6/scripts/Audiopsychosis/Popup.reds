@@ -1,4 +1,4 @@
-// Audiopsychosis 1.1 - radio popup
+// Audiopsychosis 1.2 - radio popup
 // Adds a "Spotify" row to the game's own radio popup, which fills the same list with your music
 // and opens the Spotify column next to it.
 // Only @wrapMethod / @addField / @addMethod are used. Nothing is written to save games.

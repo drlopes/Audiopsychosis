@@ -8,6 +8,7 @@ package main
 import "C"
 
 import (
+	"fmt"
 	"log"
 	"os/exec"
 	"runtime"
@@ -57,6 +58,8 @@ func audioLoop(next func() (left, right float32), done <-chan struct{}, finished
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
 	found := -1
+	told, lines, quiet := "", 0, 0
+	var checked, logged time.Time
 	for {
 		select {
 		case <-done:
@@ -67,6 +70,29 @@ func audioLoop(next func() (left, right float32), done <-chan struct{}, finished
 			if n := int(C.nsr_audio_sessions()); n != found {
 				found = n
 				log.Printf("Spotify entries in the Windows mixer: %d", n)
+			}
+			// Could it be heard, and if not, why? Logged only when it changes.
+			if found > 0 && time.Since(checked) > 2*time.Second {
+				checked = time.Now()
+				var text [1500]C.char
+				var peak C.float
+				C.nsr_audio_describe(&text[0], C.int(len(text)), &peak)
+				quiet++ // a song can have a quiet moment
+				if peak > 0.001 {
+					quiet = 0
+				}
+				state := "making sound"
+				if peak < 0 {
+					state = "at an unknown level"
+				} else if quiet > 2 {
+					state = "silent"
+				}
+				now := fmt.Sprintf("Spotify is %s, the game asks for %.2f/%.2f, %s", state, l, r, C.GoString(&text[0]))
+				if now != told && lines < 200 && time.Since(logged) > 10*time.Second {
+					told, logged = now, checked
+					lines++
+					log.Print(now)
+				}
 			}
 		}
 	}

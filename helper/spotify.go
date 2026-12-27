@@ -105,6 +105,7 @@ type spotify struct {
 	liked  []string         // liked song uris loaded so far, in order
 	found  []string         // songs of the last search
 	device string
+	told   string // last logged by noteDevice
 
 	user         string
 	noCollection bool

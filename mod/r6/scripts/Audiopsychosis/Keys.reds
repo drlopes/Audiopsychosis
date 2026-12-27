@@ -1,4 +1,4 @@
-// Audiopsychosis 1.1 - the mod's own shortcuts
+// Audiopsychosis 1.2 - the mod's own shortcuts
 // With the Mod Settings mod installed they can be changed in the game's settings.
 module Audiopsychosis
 

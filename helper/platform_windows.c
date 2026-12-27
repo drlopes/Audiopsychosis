@@ -6,6 +6,8 @@
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <audiopolicy.h>
+#include <endpointvolume.h>
+#include <functiondiscoverykeys_devpkey.h>
 #include <stdio.h>
 #include <wchar.h>
 #include "platform_windows.h"
@@ -213,6 +215,108 @@ void nsr_audio_apply(float left, float right)
 }
 
 int nsr_audio_sessions(void) { return session_count; }
+
+/* mingw has no declaration of this interface */
+typedef struct meter { struct { HRESULT (STDMETHODCALLTYPE *QueryInterface)(struct meter *, REFIID, void **); ULONG (STDMETHODCALLTYPE *AddRef)(struct meter *); ULONG (STDMETHODCALLTYPE *Release)(struct meter *); HRESULT (STDMETHODCALLTYPE *GetPeakValue)(struct meter *, float *); } *lpVtbl; } meter_t;
+static const IID meter_id = {0xC02216F6, 0x8C67, 0x4B5B, {0x9D, 0x00, 0xD0, 0x08, 0xE7, 0x3E, 0x00, 0x64}}; /* IAudioMeterInformation */
+
+/* Everything that decides whether Spotify can be heard, in words, for the log. Reads only.
+ * -1 means Windows did not say.
+ * peak: how loud Spotify is playing right now, 0 to 1. */
+void nsr_audio_describe(char *out, int size, float *peak)
+{
+    DWORD pids[MAX_PIDS];
+    IMMDeviceCollection *all = NULL;
+    IMMDevice *usual = NULL;
+    LPWSTR usual_id = NULL;
+    UINT count = 0;
+    int n = find_pids(L"Spotify.exe", pids, MAX_PIDS), at = 0;
+    out[0] = 0;
+    *peak = -1;
+    if (FAILED(IMMDeviceEnumerator_EnumAudioEndpoints(devices, eRender, DEVICE_STATE_ACTIVE, &all))) return;
+    if (SUCCEEDED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(devices, eRender, eConsole, &usual))) {
+        IMMDevice_GetId(usual, &usual_id);
+        IMMDevice_Release(usual);
+    }
+    IMMDeviceCollection_GetCount(all, &count);
+    for (UINT i = 0; i < count; i++) {
+        IMMDevice *device = NULL;
+        IAudioSessionManager2 *manager = NULL;
+        IAudioSessionEnumerator *list = NULL;
+        IAudioEndpointVolume *master = NULL;
+        IPropertyStore *store = NULL;
+        PROPVARIANT name;
+        LPWSTR id = NULL;
+        char device_name[200] = "unknown output";
+        float level = -1;
+        BOOL silent = FALSE;
+        int sessions_here = 0;
+        if (FAILED(IMMDeviceCollection_Item(all, i, &device))) continue;
+        PropVariantInit(&name);
+        if (SUCCEEDED(IMMDevice_OpenPropertyStore(device, STGM_READ, &store))) {
+            if (SUCCEEDED(IPropertyStore_GetValue(store, &PKEY_Device_FriendlyName, &name)) && name.vt == VT_LPWSTR)
+                WideCharToMultiByte(CP_UTF8, 0, name.pwszVal, -1, device_name, sizeof device_name - 1, NULL, NULL);
+            PropVariantClear(&name);
+            IPropertyStore_Release(store);
+        }
+        IMMDevice_GetId(device, &id);
+        if (SUCCEEDED(IMMDevice_Activate(device, &IID_IAudioEndpointVolume, CLSCTX_ALL, NULL, (void **)&master))) {
+            IAudioEndpointVolume_GetMasterVolumeLevelScalar(master, &level);
+            IAudioEndpointVolume_GetMute(master, &silent);
+            IAudioEndpointVolume_Release(master);
+        }
+        if (SUCCEEDED(IMMDevice_Activate(device, &IID_IAudioSessionManager2, CLSCTX_ALL, NULL, (void **)&manager))) {
+            if (SUCCEEDED(IAudioSessionManager2_GetSessionEnumerator(manager, &list)))
+                IAudioSessionEnumerator_GetCount(list, &sessions_here);
+            for (int k = 0; k < sessions_here; k++) {
+                IAudioSessionControl *control = NULL;
+                IAudioSessionControl2 *control2 = NULL;
+                ISimpleAudioVolume *slider = NULL;
+                IChannelAudioVolume *balance = NULL;
+                meter_t *meter = NULL;
+                DWORD pid = 0;
+                if (FAILED(IAudioSessionEnumerator_GetSession(list, k, &control))) continue;
+                if (SUCCEEDED(IAudioSessionControl_QueryInterface(control, &IID_IAudioSessionControl2, (void **)&control2)))
+                    IAudioSessionControl2_GetProcessId(control2, &pid);
+                if (control2 && is_in(pid, pids, n)) {
+                    float bar = -1, left = -1, right = -1, now = -1;
+                    UINT32 channels = 0;
+                    BOOL muted = FALSE;
+                    if (SUCCEEDED(IAudioSessionControl2_QueryInterface(control2, &IID_ISimpleAudioVolume, (void **)&slider))) {
+                        ISimpleAudioVolume_GetMasterVolume(slider, &bar);
+                        ISimpleAudioVolume_GetMute(slider, &muted);
+                        ISimpleAudioVolume_Release(slider);
+                    }
+                    if (SUCCEEDED(IAudioSessionControl2_QueryInterface(control2, &IID_IChannelAudioVolume, (void **)&balance))) {
+                        IChannelAudioVolume_GetChannelCount(balance, &channels);
+                        if (channels > 0) IChannelAudioVolume_GetChannelVolume(balance, 0, &left);
+                        if (channels > 1) IChannelAudioVolume_GetChannelVolume(balance, 1, &right);
+                        IChannelAudioVolume_Release(balance);
+                    }
+                    if (SUCCEEDED(IAudioSessionControl2_QueryInterface(control2, &meter_id, (void **)&meter))) {
+                        meter->lpVtbl->GetPeakValue(meter, &now);
+                        meter->lpVtbl->Release(meter);
+                    }
+                    if (now > *peak) *peak = now;
+                    if (at < size - 1)
+                        at += _snprintf(out + at, size - at - 1, "%son \"%s\"%s (output at %d%%%s), mixer slider %d%%%s, balance %.2f/%.2f",
+                            at ? "; " : "", device_name, usual_id && id && !wcscmp(id, usual_id) ? ", the default output" : ", NOT the default output",
+                            (int)(level < 0 ? -1 : level * 100 + .5f), silent ? ", MUTED" : "", (int)(bar < 0 ? -1 : bar * 100 + .5f), muted ? ", MUTED" : "", left, right);
+                    if (at < 0 || at > size - 1) at = size - 1;
+                    out[at] = 0;
+                }
+                if (control2) IAudioSessionControl2_Release(control2);
+                IAudioSessionControl_Release(control);
+            }
+            if (list) IAudioSessionEnumerator_Release(list);
+            IAudioSessionManager2_Release(manager);
+        }
+        if (id) CoTaskMemFree(id);
+        IMMDevice_Release(device);
+    }
+    if (usual_id) CoTaskMemFree(usual_id);
+    IMMDeviceCollection_Release(all);
+}
 
 void nsr_audio_shutdown(void)
 {
