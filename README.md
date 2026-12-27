@@ -1,5 +1,7 @@
 # Audiopsychosis
 
+> **This mod was made with AI.** All of the code, the emblem and most of the text on this page were made by Claude, Anthropic's AI model. Daniel Lopes came up with the mod, decided how it should work and look, and tested every version in the game. If you'd rather not use anything made with AI, this mod isn't for you, and that's completely fine.
+
 A Cyberpunk 2077 mod that plays Spotify through the game's own car radio menu: playlists, liked songs, search, and playback controls in a panel that matches the game.
 
 Made for game version 2.5. Plans and known limits are in [ROADMAP.md](ROADMAP.md).
@@ -39,11 +41,11 @@ This writes `dist/Audiopsychosis-<version>.zip`, ready to install with Vortex. *
 | `helper/` | The program that talks to Spotify (Go, with some C for Windows audio) |
 | `launcher/` | RED4ext plugin that starts the helper with the game |
 | `tests/` | The pretend game, app and service. `json.lua` is by rxi (MIT) |
-| `tools/logo.py` | Draws the emblem and writes `Logo.reds` |
+| `tools/logo.py` | Draws the emblem and writes `Logo.reds`. It has four designs; the skull is the one in use |
 
 ## New version
 
-Update the version number wherever `grep -rn "1\.0" mod helper launcher ROADMAP.md` finds it, then commit and tag it (`git tag -a v1.1 -m "Audiopsychosis 1.1"`).
+Update the version number wherever `grep -rn "1\.1" mod helper launcher ROADMAP.md` finds it, then commit and tag it (`git tag -a v1.2 -m "Audiopsychosis 1.2"`).
 
 Versions up to 0.4 were called Native Spotify Radio. The source of 0.1 was not kept.
 

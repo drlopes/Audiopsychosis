@@ -1,6 +1,6 @@
 # Audiopsychosis roadmap
 
-Version 1.0, 25 December 2026. Made for Cyberpunk 2077 2.5.
+Version 1.1, 27 December 2026. Made for Cyberpunk 2077 2.5.
 
 ## Next up
 
@@ -36,7 +36,7 @@ Version 1.0, 25 December 2026. Made for Cyberpunk 2077 2.5.
 | Helper | `Audiopsychosis.exe` in this folder | Talks to Spotify, sets the volume, starts and closes the hidden Spotify app |
 | Launcher | `red4ext/plugins/Audiopsychosis` | Starts the helper with the game |
 
-The helper and launcher source is in `Audiopsychosis-source.zip`, which is not part of the mod. The game scripts and `init.lua` are their own source.
+The source is at https://github.com/drlopes/Audiopsychosis. This mod was made with AI: Claude wrote the code and drew the emblem, Daniel Lopes directed and tested it.
 
 ## Rules to keep
 
@@ -45,6 +45,7 @@ The helper and launcher source is in `Audiopsychosis-source.zip`, which is not p
 - No mention of Spotify on screen in the game.
 - Block what a key does, never a specific key, so any key binding works.
 - Never call `UnbindProperty` on a widget without color links. That was the 0.9 crash.
+- The emblem follows the station icons: one pale color, thin even lines, a double outline, 200 units wide.
 - Don't alter Spotify's cover art. The data shards are generated and only borrow its colors.
 
 ## When something breaks

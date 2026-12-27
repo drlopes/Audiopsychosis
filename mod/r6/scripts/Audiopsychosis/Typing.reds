@@ -1,4 +1,4 @@
-// Audiopsychosis 1.0 - while a search is typed, keys are letters and nothing else.
+// Audiopsychosis 1.1 - while a search is typed, keys are letters and nothing else.
 // These look at what a key would do, never at which key it is, so any key binding works.
 module Audiopsychosis
 

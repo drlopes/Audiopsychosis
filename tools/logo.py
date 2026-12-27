@@ -1,64 +1,91 @@
-# The emblem: a skull in headphones, with a sound wave where the eyes should be, torn by a glitch.
-# Writes mod/r6/scripts/Audiopsychosis/Logo.reds. Needs: pip install cairocffi pillow
+# Draws the emblem and writes mod/r6/scripts/Audiopsychosis/Logo.reds. Needs: pip install cairocffi numpy pillow
+#   python3 tools/logo.py [skull|eye|pulse|letter] [preview.png]
+# The rules come from the game's own station icons: one pale color, thin even lines, a double outline,
+# a small solid detail, and about 200 units wide in the frame.
 import cairocffi as c, math, os, sys
+import numpy as np
 from PIL import Image
-N=128; K=8  # cells, oversampling
-def layer(draw):
-    s=c.ImageSurface(c.FORMAT_A8,N*K,N*K); x=c.Context(s); x.scale(K,K); x.translate(0,11); x.set_line_join(c.LINE_JOIN_MITER); x.set_line_cap(c.LINE_CAP_BUTT); draw(x)
-    im=Image.frombuffer('L',(s.get_stride(),N*K),bytes(s.get_data()),'raw','L',0,1).crop((0,0,N*K,N*K)); return im.resize((N,N),Image.BOX)
-def poly(x,p,close=True):
-    x.move_to(*p[0]); [x.line_to(*q) for q in p[1:]]; 
+W=7.0
+def ctx(k=8):
+    s=c.ImageSurface(c.FORMAT_A8,200*k,200*k); x=c.Context(s); x.scale(k,k); x.set_line_width(W); x.set_line_join(c.LINE_JOIN_MITER); x.set_miter_limit(6); x.set_line_cap(c.LINE_CAP_BUTT); return s,x
+def P(x,p,close=True):
+    x.move_to(*p[0]); [x.line_to(*q) for q in p[1:]]
     if close: x.close_path()
-def mirror(p): return p+[(128-a,b) for a,b in p[::-1]]
-skull=mirror([(64,20),(48,22),(36,30),(29,43),(28,57),(31,70),(37,77),(41,79),(43,94),(48,99)])
-def white(x):
-    x.set_line_width(4); poly(x,skull); x.stroke()
-    for a in (55,64,73): x.move_to(a,88); x.line_to(a,99); x.set_line_width(3); x.stroke()      # teeth
-    poly(x,[(64,72),(59.5,81),(68.5,81)]); x.fill()                                              # nose
-def cyan(x):
-    x.set_line_width(5); x.arc(64,56,50,math.radians(188),math.radians(352)); x.stroke()         # band
-    for f in (lambda a:a,lambda a:128-a):                                                        # cups
-        poly(x,[(f(8),50),(f(16),44),(f(24),44),(f(24),78),(f(16),78),(f(8),72)]); x.set_line_width(4); x.stroke()
-        poly(x,[(f(14),53),(f(19),53),(f(19),69),(f(14),69)]); x.fill()
-wave=[(35,56),(43,56),(48,45),(56,68),(64,38),(72,68),(80,45),(85,56),(93,56)]
-def red(x): x.set_line_join(c.LINE_JOIN_BEVEL); x.set_line_width(4); poly(x,wave,False); x.stroke()
-L={k:layer(f).point(lambda v:255 if v>=128 else 0) for k,f in dict(w=white,c=cyan,r=red).items()}
-g=[['']*N for _ in range(N)]
-for k in 'wcr':
-    for y in range(N):
-        for X in range(N):
-            if L[k].getpixel((X,y)): g[y][X]=k
-# the wave keeps a dark margin, so it reads against skull lines
-for (y0,y1,d) in ((42,47,7),(95,98,-6),(104,107,5)):    # glitch slices
-    for y in range(y0,y1): g[y]=[(g[y][X-d] if 0<=X-d<N else '') for X in range(N)]
-rects=[];seen=[[0]*N for _ in range(N)]
-for y in range(N):
-    for X in range(N):
-        k=g[y][X]
-        if not k or seen[y][X]: continue
-        best=None; w=0
-        lim=N
-        for h in range(1,N-y+1):
-            w=0
-            while X+w<lim and g[y+h-1][X+w]==k and not seen[y+h-1][X+w]: w+=1
-            if not w: break
-            lim=X+w
-            if best is None or w*h>best[0]*best[1]: best=(w,h)
-        w,h=best; rects.append((k,X,y,w,h))
-        for j in range(h):
-            for i in range(w): seen[y+j][X+i]=1
-print(len(rects),'shapes')
-col=dict(w=(242,255,255),c=(94,246,255),r=(255,97,88)); Z=5
-im=Image.new('RGB',(N*Z,N*Z),(92,36,48))
-from PIL import ImageDraw
-d=ImageDraw.Draw(im)
-for k,X,y,w,h in rects: d.rectangle((X*Z,y*Z,(X+w)*Z-1,(y+h)*Z-1),fill=col[k])
-if len(sys.argv)>1: im.save(sys.argv[1])  # optional preview picture
-out=["// Audiopsychosis 1.0 - the emblem, as plain rectangles on a 128 x 128 grid.","// Generated from a drawing; edit the drawing, not this file.","module Audiopsychosis","","public abstract class SpotifyLogo {","  private static func R(parent: ref<inkCompoundWidget>, x: Float, y: Float, w: Float, h: Float, color: HDRColor) -> Void {","    let rect: ref<inkRectangle> = new inkRectangle();","    rect.SetAnchor(inkEAnchor.TopLeft);","    // A hair of overlap, so neighbours never show a seam.","    rect.SetMargin(x * 3.0, y * 3.0, 0.0, 0.0);","    rect.SetSize(w * 3.0 + 0.6, h * 3.0 + 0.6);","    rect.SetTintColor(color);","    rect.Reparent(parent);","  }","","  public static func Draw(parent: ref<inkCompoundWidget>) -> Void {"]
-names=dict(w='Skull',c='Phones',r='Wave'); cols=dict(w='SpotifyPanel.White()',c='SpotifyPanel.Cyan()',r='SpotifyPanel.Red()')
-for k in 'wcr': out.append('    SpotifyLogo.%s(parent, %s);'%(names[k],cols[k]))
-out.append('  }')
-for k in 'wcr':
-    out+=['','  private static func %s(p: ref<inkCompoundWidget>, c: HDRColor) -> Void {'%names[k]]
-    out+=['    SpotifyLogo.R(p, %d.0, %d.0, %d.0, %d.0, c);'%q[1:] for q in rects if q[0]==k]+['  }']
-open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../mod/r6/scripts/Audiopsychosis/Logo.reds'),'w').write('\n'.join(out+['}',''])) 
+def mir(p): return p+[(200-a,b) for a,b in p[::-1]]
+def arc(x,cx,cy,r,a,b): x.new_sub_path(); x.arc(cx,cy,r,math.radians(a),math.radians(b))
+# A: skull in headphones, in the station icons' language
+def skull(x):
+    cx,cy,r=100,87,57
+    a=math.radians(148); sx,sy=cx+r*math.cos(a),cy+r*math.sin(a)
+    x.new_path(); x.move_to(70,182); x.line_to(70,158); x.line_to(sx+3,146); x.line_to(sx,sy)
+    x.arc(cx,cy,r,a,math.radians(360+32)); x.line_to(200-sx-3,146); x.line_to(130,158); x.line_to(130,182); x.close_path(); x.stroke()
+    arc(x,cx,cy,75,195,345); x.stroke()                                                             # band
+    for f in (lambda v:v,lambda v:200-v):
+        P(x,[(f(31),68),(f(16),68),(f(6),78),(f(6),110),(f(16),120),(f(31),120)]); x.stroke()       # cups
+        P(x,[(f(66),82),(f(92),95),(f(88),109),(f(71),106)]); x.fill()                              # eyes
+    x.set_line_width(5.5)
+    for v in (85,100,115): x.move_to(v,161); x.line_to(v,182)                                       # teeth
+    x.stroke(); x.set_line_width(W)
+# B: an eye whose pupil is a sound
+def lens(x,r,h):
+    R=(r*r+h*h)/(2*h); t=math.degrees(math.asin(r/R)); x.new_path(); x.arc(100,100+R-h,R,math.radians(270-t),math.radians(270+t)); x.arc(100,100-R+h,R,math.radians(90-t),math.radians(90+t)); x.close_path()
+def eye(x):
+    lens(x,94,66); x.stroke(); arc(x,100,100,44,0,360); x.stroke()
+    for v,h in ((76,8),(88,19),(100,29),(112,15),(124,8)): x.rectangle(v-3.5,100-h,7,2*h); x.fill()
+# C: headphones around a pulse
+def pulse(x):
+    for r in (88,72): arc(x,100,104,r,176,364); x.stroke()
+    for f in (lambda v:v,lambda v:200-v):
+        P(x,[(f(8.5),110),(f(40),110),(f(47),117),(f(47),165),(f(40),172),(f(16),172),(f(8.5),165)]); x.stroke()
+        P(x,[(f(24),128),(f(31),128),(f(31),155),(f(24),155)]); x.fill()
+    x.set_line_join(c.LINE_JOIN_BEVEL); P(x,[(62,122),(76,122),(86,98),(99,152),(113,84),(122,122),(138,122)],False); x.stroke(); x.set_line_join(c.LINE_JOIN_MITER)
+# D: the A, with a pulse as its bar
+def letter(x):
+    x.set_line_join(c.LINE_JOIN_MITER)
+    P(x,[(56,12),(144,12),(188,56),(188,144),(144,188),(56,188),(12,144),(12,56)]); x.stroke()
+    P(x,[(62,27),(138,27),(173,62),(173,138),(138,173),(62,173),(27,138),(27,62)]); x.set_line_width(4); x.stroke(); x.set_line_width(9)
+    x.move_to(58,150); x.line_to(94,50); x.line_to(106,50); x.line_to(142,150); x.stroke(); x.set_line_width(W); x.set_line_join(c.LINE_JOIN_BEVEL)
+    P(x,[(42,118),(78,118),(88,98),(100,138),(112,104),(118,118),(158,118)],False); x.stroke()
+D=dict(skull=skull,eye=eye,pulse=pulse,letter=letter)
+
+def mask(n, k=8):
+    s, x = ctx(k); D[n](x)
+    return Image.frombuffer('L', (s.get_stride(), 200 * k), bytes(s.get_data()), 'raw', 'L', 0, 1).crop((0, 0, 200 * k, 200 * k))
+
+# Every pixel gets one of three strengths, and equal neighbours become one rectangle: smooth edges
+# without a picture file.
+def rects(n, levels=3):
+    a = np.asarray(mask(n), dtype=float).reshape(200, 8, 200, 8).mean((1, 3)) / 255
+    q = np.rint(a * levels).astype(int); seen = np.zeros_like(q, bool); out = []
+    for y in range(200):
+        for x in range(200):
+            v = q[y, x]
+            if not v or seen[y, x]: continue
+            best = (0, 0); lim = 200
+            for h in range(1, 200 - y + 1):
+                w = 0
+                while x + w < lim and q[y + h - 1, x + w] == v and not seen[y + h - 1, x + w]: w += 1
+                if not w: break
+                lim = x + w
+                if w * h > best[0] * best[1]: best = (w, h)
+            w, h = best; seen[y:y + h, x:x + w] = True; out.append((int(v), x, y, w, h))
+    return out
+
+name = sys.argv[1] if len(sys.argv) > 1 else 'skull'
+R = rects(name); print(name, len(R), 'pieces')
+if len(sys.argv) > 2:
+    im = Image.new('RGB', (200, 200), (150, 70, 84)); px = np.asarray(im).astype(float).copy()
+    for v, x, y, w, h in R: px[y:y + h, x:x + w] += (np.array((242, 255, 255)) - px[y:y + h, x:x + w]) * v / 3
+    Image.fromarray(px.astype('uint8')).resize((800, 800), Image.NEAREST).save(sys.argv[2])
+o = ["// Audiopsychosis 1.1 - the emblem, 200 x 200, as plain rectangles.", "// Generated by tools/logo.py; edit the drawing there, not this file.", "module Audiopsychosis", "",
+     "public abstract class SpotifyLogo {",
+     "  // strength: 3 = solid, 2 and 1 = the soft edge of a line", 
+     "  private static func R(parent: ref<inkCompoundWidget>, strength: Float, x: Float, y: Float, w: Float, h: Float) -> Void {",
+     "    let rect: ref<inkRectangle> = new inkRectangle();", "    rect.SetAnchor(inkEAnchor.TopLeft);", "    rect.SetMargin(x, y, 0.0, 0.0);",
+     "    rect.SetSize(w, h);", "    rect.SetTintColor(SpotifyPanel.White());", "    rect.SetOpacity(strength / 3.0);", "    rect.Reparent(parent);", "  }", "",
+     "  public static func Draw(parent: ref<inkCompoundWidget>) -> Void {"]
+parts = [R[i:i + 150] for i in range(0, len(R), 150)]
+o += ["    SpotifyLogo.Part%d(parent);" % i for i in range(len(parts))] + ["  }"]
+for i, p in enumerate(parts):
+    o += ["", "  private static func Part%d(p: ref<inkCompoundWidget>) -> Void {" % i] + ["    SpotifyLogo.R(p, %d.0, %d.0, %d.0, %d.0, %d.0);" % r for r in p] + ["  }"]
+open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../mod/r6/scripts/Audiopsychosis/Logo.reds'), 'w').write('\n'.join(o + ["}", ""]))

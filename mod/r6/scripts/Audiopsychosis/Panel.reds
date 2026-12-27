@@ -1,4 +1,4 @@
-// Audiopsychosis 1.0 - the Spotify column next to the game's own radio menu.
+// Audiopsychosis 1.1 - the Spotify column next to the game's own radio menu.
 // The radio menu itself stays: it moves aside, keeps its list, title and hints, and this
 // draws only what the game has no place for, in the menu's own colors and shapes.
 module Audiopsychosis

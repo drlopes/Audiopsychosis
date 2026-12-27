@@ -1,4 +1,4 @@
-// Audiopsychosis 1.0 - radio popup
+// Audiopsychosis 1.1 - radio popup
 // Adds a "Spotify" row to the game's own radio popup, which fills the same list with your music
 // and opens the Spotify column next to it.
 // Only @wrapMethod / @addField / @addMethod are used. Nothing is written to save games.
@@ -453,7 +453,7 @@ private final func NsrGetLogo() -> ref<inkCanvas> {
     this.nsrLogo = new inkCanvas();
     this.nsrLogo.SetName(n"audiopsychosis_logo");
     this.nsrLogo.SetAnchor(inkEAnchor.TopLeft);
-    this.nsrLogo.SetSize(384.0, 384.0);
+    this.nsrLogo.SetSize(200.0, 200.0); // as wide as the stations' own icons
     this.nsrLogo.SetVisible(false);
     this.nsrLogo.Reparent(screen);
     SpotifyLogo.Draw(this.nsrLogo);
@@ -476,7 +476,7 @@ public final func NsrShowIcon() -> Void {
   }
   if emblem {
     let middle: Vector2 = SpotifyPanel.IconCenter(this.GetRootCompoundWidget(), icon);
-    this.NsrGetLogo().SetMargin(middle.X - 192.0, middle.Y - 192.0, 0.0, 0.0);
+    this.NsrGetLogo().SetMargin(Cast<Float>(RoundF(middle.X)) - 100.0, Cast<Float>(RoundF(middle.Y)) - 100.0, 0.0, 0.0);
   }
   if IsDefined(this.nsrLogo) {
     this.nsrLogo.SetVisible(emblem);
